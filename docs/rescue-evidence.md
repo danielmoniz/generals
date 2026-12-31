@@ -225,3 +225,8 @@ Medium benchmark above ran 76 commands/12 turns and exact recovery but
 exceeded its old test timeout; the final 76-command timeline replays with
 the current native compact and full chronology exactly (one local comparison
 12.1s compact, 12.9s full). No hosted latency or CPU claim.
+
+First GitHub Actions checkout identified two obsolete Gitlinks with no .gitmodules
+entry (javascript-astar and noisejs). The empty Gitlinks are removed only
+from the rescue branch; the already-vendored original `lib/astar.js` and
+`lib/perlin.js` remain unchanged. This repairs standard CI checkout.
