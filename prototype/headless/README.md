@@ -24,7 +24,15 @@ The CLI accepts one JSON request per line and emits one JSON reply per line:
 ```
 
 Inspect `view.actions` for legal commands and send exactly one of those
-commands in a perform request. The result returns only the specified side's
+commands in a perform request. The capabilities also advertise the legacy
+long-distance planning controls: `planMove` and `queueMove` carry a
+`unitId` and `target:{x,y}` (same structure as `move`); the original
+path solver validates the submitted target against its player's knowledge,
+rather than enumerating every map destination. `canQueue` requires an
+existing path. Use the explicit `clearMove` action to remove a plan. The
+separate `capabilities.surrender` flag permits `{kind:"surrender"}`
+for either authenticated side, including while waiting for a turn.
+The result returns only the specified side's
 observation. Inactive sides receive own state and last-known terrain, not
 current enemies in fog. This CLI is for local developers; its caller chooses
 the side and it is not a network/authentication boundary. Only a trusted room
@@ -41,6 +49,8 @@ The build is deterministic; `generated.mjs` is generated from source, not
 maintained as a second rules implementation. Run the build after changing
 the original code. The exported factory is `createMatch(seed, options)`.
 Use `restoreMatch(seed, options, acceptedCommandLog)` to replay exactly.
+Room hosts can pass `{recordTrace:false}` as the third factory or fourth
+restore argument to avoid retaining diagnostic snapshots each half-turn.
 Only an authorized server should store/use the full ordered command log.
 
 ## Evidence and limitations
@@ -78,3 +88,18 @@ node prototype/headless/parity.mjs /tmp/generals-browser
 - The room/transport layer must validate authentication, sequencing and
   persistence separately. Replay-from-start is simple and deterministic but
   growing logs need measured CPU/storage bounds before any public service.
+
+### Multi-turn planning parity
+
+```sh
+python tools/browser-planning-probe.py --output /tmp/generals-planning.json
+node prototype/headless/planning-parity.mjs /tmp/generals-planning.json
+```
+
+The browser probe uses actual board right-click, Shift-right-click, clear,
+Done and surrender controls in two independent legacy clients. The replay
+compares the initial filtered view, each planned path and all normalized
+half-turn checkpoints with the same commands through the shared engine.
+Map height, roads (including the original scene's sprite choice), names and
+faction identities are public geography; hidden dynamic terrain fields stay
+last known, and opponent paths/supply remain private.

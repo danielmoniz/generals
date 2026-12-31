@@ -847,48 +847,10 @@ Crafty.c('Unit', {
     }
 
     var target = { x: target_x, y: target_y };
-
-    var graph = this.getSpottedMovementGraph();
-
-    var spotted_fires = Query.getSpottedFires(this.side);
-    Supply.makeEntitiesUnreachable(graph.grid, spotted_fires);
-
-    // @TODO Is this working at all? retreat_constraints requires target to be
-    // adjacent to the battle!
-    if (!this.updateTerrainGraphWithRetreatBlocks(graph, target)) {
-      return false;
-    }
-
-    this.move_target = target;
-
-    if (queue_move && this.move_target_path) {
-      var end_path = this.move_target_path[this.move_target_path.length - 1];
-      var start = graph.grid[end_path.x][end_path.y];
-    } else {
-      var start = graph.grid[this.at().x][this.at().y];
-    }
-    var end = graph.grid[target_x][target_y];
-    var stop_points = this.getStopPoints(end, start, false);
-
-    var movement = this.getMovementArray(this.movement);
-
-    var new_path = Game.pathfind.search(graph, start, end, movement, stop_points);
-
-    if (new_path.length == 0) {
+    var path = this.planMovePath(target, queue_move);
+    if (!path) {
       Output.message("Target impossible to reach!");
       return false;
-    }
-    // @TODO The effect being caught here will likely cause the game to freeze
-    var partial_path = Pathing.getPartialPath(new_path, this.movement);
-    if (!partial_path) {
-      Output.message("Cannot move to first square! Movement value too low.");
-      return false;
-    }
-
-    if (queue_move && this.move_target_path) {
-      var path = this.move_target_path.concat(new_path);
-    } else {
-      var path = new_path;
     }
 
     // @TODO Return false here if the path does not exist or any reason
@@ -907,7 +869,36 @@ Crafty.c('Unit', {
 
     // TEST OUTPUT
     this.testTargetAndPath();
+    return true;
 
+  },
+
+  // Compute a plan using the same known terrain, spotted fire, visible-enemy
+  // stop points and retreat constraints as the original move handler. Do not
+  // alter the unit's existing path on failure (especially for network input).
+  planMovePath: function(target, queue_move) {
+    if (!target || !Number.isInteger(target.x) || !Number.isInteger(target.y) ||
+        target.x < 0 || target.y < 0 ||
+        target.x >= Game.map_grid.width || target.y >= Game.map_grid.height) return false;
+    if (target.x === this.at().x && target.y === this.at().y) return false;
+
+    var graph = this.getSpottedMovementGraph();
+    var spotted_fires = Query.getSpottedFires(this.side);
+    Supply.makeEntitiesUnreachable(graph.grid, spotted_fires);
+
+    if (!this.updateTerrainGraphWithRetreatBlocks(graph, target)) return false;
+
+    var start_point = queue_move && this.move_target_path && this.move_target_path.length ?
+      this.move_target_path[this.move_target_path.length - 1] : this.at();
+    var start = graph.grid[start_point.x][start_point.y];
+    var end = graph.grid[target.x][target.y];
+    var stop_points = this.getStopPoints(end, start, false);
+    var movement = this.getMovementArray(this.movement);
+    var new_path = Game.pathfind.search(graph, start, end, movement, stop_points);
+
+    if (!new_path.length || !Pathing.getPartialPath(new_path, this.movement)) return false;
+    if (queue_move && this.move_target_path) return this.move_target_path.concat(new_path);
+    return new_path;
   },
 
   getMovementArray: function(movement) {

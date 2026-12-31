@@ -1,6 +1,7 @@
 # Authoritative local Generals rooms
 
-This prototype runs the **original Generals rules** in a SQLite-backed Cloudflare Durable Object using local Miniflare/workerd. It is separate from the legacy browser peer relay. No Cloudflare account or hosted deployment is needed.
+The original rules run in a SQLite-backed Durable Object in local Miniflare/workerd.
+No Cloudflare account, deployment or cloud infrastructure is needed.
 
 ```sh
 cd prototype/room
@@ -9,25 +10,66 @@ npm test
 npm start
 ```
 
-The local server prints the URL and two temporary private role tokens as JSON. Open `http://127.0.0.1:5085/play` in two independent browsers, enter room `local` and a different token in each. Select a friendly unit, click a highlighted destination or a listed action, then End Turn. The diagnostic map is intentionally simple: the original graphics/lobby are not yet connected to the authoritative transport.
+The loopback-only server prints JSON with its URL, two temporary fixture player
+tokens, and an ephemeral setup key (unless you supplied your own
+`GENERALS_SETUP_SECRET`). Open **/game** for the original artwork and controls:
+join room `local` with a different token in each browser, or use the setup
+key to create a room with your chosen factions, size, location and rules.
+The creator receives two scoped tokens exactly once; give White's token
+privately to the second player. Don't put tokens in a URL or post them publicly.
+Reconnect using the same room/token while the local runtime is running.
+The temporary local harness removes its DB on exit; the isolated persistence
+tests explicitly recreate the runtime using the same DB.
 
-The automated tests cover the original toy room feasibility check and an actual Generals match: independently authenticated players, private fog views, legal commands, strict turn/sequence checks, rejection of malformed/spoofed/duplicate/stale/out-of-turn requests, two room namespaces, replay reconstruction after destroying the runtime, reconnect and natural victory. Browser tokens use a negotiated WebSocket subprotocol, never URL parameters. The server persists accepted commands and reconstructs from the original deterministic seed and ordered log. Each saved room is pinned to the exact generated rules-source hash; incompatible builds cannot silently replay it. This prototype stops accepting actions at 500 events.
+- Left click terrain/units to inspect, right click to plan, Shift+right click
+  to append, right click the current location to clear. Touch and keyboard
+  navigation can use explicit action buttons. The server validates every order.
+- `/play` is the simple diagnostic client. Both UIs see only the authenticated
+  player's projection. Inactive players in fog get own units and remembered
+  terrain, never current hidden enemies.
+- `POST /rooms` requires the server setup key; options are validated by the
+  original runtime. Created room tokens are hashed in SQLite; registry quotas,
+  seed/options, rules-build hash and ordered accepted commands persist.
+  Stale/replayed or malformed commands, wrong-turn/role, cross-room access and
+  incompatible rules versions are rejected. No client supplies a seed or
+  complete world state for an authoritative match.
+- Reconnecting uses the exact seed and accepted action log. The host keeps
+  only filtered views in its revision cache; diagnostic full-world trace
+  retention is disabled. Old rule versions cannot silently reinterpret a game.
 
-From the repo root, after installing Python Playwright and Chromium:
+## Verification
+
+From the repo root after installing Python Playwright and Chromium:
 
 ```sh
+python tools/rendered-browser-probe.py --fire both
+python tools/rendered-browser-probe.py --planning
+python tools/rendered-browser-probe.py --dynamic
 python tools/authoritative-browser-probe.py
-python tools/authoritative-browser-probe.py --ui
 ```
 
-These exercise two real independent Chromium instances through the authenticated protocol and through visible controls, respectively. Use `CHROMIUM_PATH` to specify a Chromium binary.
+Browser tests perform actual rendered UI actions and separate role connections,
+including reconnect. Set `CHROMIUM_PATH` if needed. Room tests also cover
+different factions, fog/terrain options, simultaneous same-role submissions,
+SQLite restart, room creation limits and version guard. To opt into the
+expensive 500-event local replay/load test:
 
-## Not yet deployable
+```sh
+GENERALS_QA_LOAD=1 node --test generals-room-qa.test.mjs
+```
 
-The fixture has static, ephemeral room membership, no lobby/accounts, no revocation or rate limits, and no replay compaction. It accepts only the currently exposed atomic player actions (not every multistep legacy action). Inactive fog views intentionally hide live opponent positions. The server's authentication layer is not production-ready; the test runner is private and bounded.
+The former toy feasibility proof remains separately in `worker.mjs` /
+`room.test.mjs`. Generated runtime and visual modules are built from original
+source and assets automatically, not committed duplicate artwork.
 
-The example Wrangler configuration is for a separate canary namespace, not a deployment instruction. A private hosted canary needs explicit approval, scoped credentials and rate limits, room quotas/cleanup and measured log bounds, protected browser transport, cold-start and CPU measurements, and a test of actual hosted WebSocket hibernation. Never expose the old peer relay or replace the original UI until parity is established.
+## Boundaries
 
-Official [Cloudflare Durable Objects pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) permits SQLite on the free plan and currently lists 100,000 DO requests/day, 13,000 GB-s/day and 100,000 rows written/day, with over-limit errors rather than automatic paid usage on Free. [DO CPU/storage limits](https://developers.cloudflare.com/durable-objects/platform/limits/) and existing account usage still need verification before deployment. No hosted resources were created.
+The authoritative UI reproduces core original artwork and commands, not every
+legacy overlay or pixel of the Crafty DOM. Incomplete map locations (Northern
+Ontario, Idaho), incomplete factions and Siege are not offered. Larger-map
+tests are still bounded. Dynamic rooms have a capped registry but lack expiry,
+revocation, account identity and abuse-rate controls; the 500-event prototype
+limit is not a production capacity claim.
 
-The original toy proof remains in `worker.mjs`/`room.test.mjs`; it tests protocol mechanics independent of gameplay.
+See the [private hosted canary checklist](../../docs/hosted-canary.md).
+No account or hosted resources have been created.

@@ -113,8 +113,12 @@ Crafty.scene('Game', function() {
 
   function addRoadGraphics() {
     var roads = Crafty('Road').get();
+    Game.road_sprites = [];
     for (var i=0; i<roads.length; i++) {
-      roads[i].set_sprite();
+      var sprite = roads[i].set_sprite();
+      var p = roads[i].at();
+      if (!Game.road_sprites[p.x]) Game.road_sprites[p.x] = [];
+      Game.road_sprites[p.x][p.y] = sprite || null;
     }
 
     // @TODO beautify roads - look for loops and remove useless pieces

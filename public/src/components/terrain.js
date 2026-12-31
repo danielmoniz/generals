@@ -628,6 +628,7 @@ Crafty.c('Road', {
     this.detect_type();
     var component = road_sprite_map[this.sprite_key];
     this.addComponent(component);
+    return component;
   },
 });
 

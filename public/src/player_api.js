@@ -14,18 +14,35 @@ var PlayerAPI = (function() {
   function visibleAt(points, p) {
     return !!(points && points[p.x] && points[p.x][p.y]);
   }
+  function coordinate(p) {
+    return {x:p.x,y:p.y};
+  }
+  function canAct(side) {
+    return Game.player_winner===undefined && Game.turn===side && Game.player===side;
+  }
+  function spriteOf(u) {
+    var faction=Game.faction_data[Game.factions[u.side]];
+    return faction && faction.sprites && faction.sprites[u.type] || null;
+  }
+  function canPlan(u,side) {
+    return canAct(side) && u.alive && u.side===side && u.movement>0;
+  }
   function ownUnit(u) {
     return {
       id:u.id,name:u.name,type:u.type,side:u.side,at:point(u),
       quantity:u.quantity,active:u.getActive(),movement:u.movement,
-      maxMovement:u.max_movement,supply:u.supply_remaining,
-      dissent:u.dissent,battle:!!u.battle,
-      plannedTarget:u.move_target ? {x:u.move_target.x,y:u.move_target.y} : null
+      maxMovement:u.max_movement,supply:u.supply_remaining,maxSupply:u.max_supply,
+      dissent:u.dissent,battle:!!u.battle,sprite:spriteOf(u),injured:u.injured,
+      plannedTarget:u.move_target ? coordinate(u.move_target) : null,
+      plannedPath:(u.move_target_path_list||[]).map(coordinate),
+      canPlan:canPlan(u,u.side),
+      canQueue:canPlan(u,u.side)&&!!(u.move_target_path_list&&u.move_target_path_list.length)
     };
   }
   function seenUnit(u) {
     // Opponent observations deliberately omit private paths, supply, and plans.
-    return {id:u.id,type:u.type,side:u.side,at:point(u),quantity:u.quantity,battle:!!u.battle};
+    return {id:u.id,name:u.name,type:u.type,side:u.side,at:point(u),
+      quantity:u.quantity,active:u.getActive(),sprite:spriteOf(u),battle:!!u.battle};
   }
   function legalActions(side) {
     requireSide(side);
@@ -40,6 +57,10 @@ var PlayerAPI = (function() {
       for (var p of u.possible_moves || []) {
         var at=point(p), here=point(u);
         if (at.x!==here.x || at.y!==here.y) {
+          // The legacy reachability overlay is approximate: stress play
+          // found advertised destinations rejected by both retreat and
+          // ordinary path planning. Expose only actual executable orders.
+          if (!u.planMovePath(at,false)) continue;
           actions.push({kind:'move',unitId:u.id,target:at});
         }
       }
@@ -57,17 +78,34 @@ var PlayerAPI = (function() {
     // stale cached sight mask is not permission to reveal current enemies.
     var sight=(Game.player===side && Game.turn===side) ? LineOfSight.getPointsInSight(side) : undefined;
     var visible = p => !Game.fog_of_war || visibleAt(sight,p);
+    function knownFields(stats) {
+      return {owner:stats.owner===undefined?null:stats.owner,
+        fire:!!stats.on_fire,pillaged:!!stats.pillaged,ruined:!!stats.ruined,
+        burned:!!stats.burned,sacked:!!stats.sacked};
+    }
     var terrain=Game.terrain.map(column=>column.map(t=>{
       var p=point(t);
-      var result={type:t.type,visible:visible(p)};
+      // Initial map geography was already public in the original match.
+      // The road artwork is the original scene's resolved sprite choice,
+      // not a second road-connection algorithm. Dynamic state stays scoped.
+      var road=Game.roads[p.x] && Game.roads[p.x][p.y];
+      var result={type:t.type,name:t.name||null,height:Game.height_map[p.x][p.y],
+        passable:t.has('Passable'),road:!!road,
+        roadSprite:Game.road_sprites&&Game.road_sprites[p.x]&&Game.road_sprites[p.x][p.y]||null,
+        supplyRoute:!!(road&&road.is_supply_route),visible:visible(p)};
       if (result.visible) {
-        result.owner=t.owner===undefined?null:t.owner;
-        result.fire=!!t.on_fire;
-        result.pillaged=!!t.pillaged;
-        result.ruined=!!t.ruined;
+        Object.assign(result,knownFields(t));
+        if (t.has('Settlement')) {
+          result.population=t.population;
+          result.supply=t.supply_remaining;
+        }
       } else if (t.spotted && t.spotted[side] && t.spotted[side].stats) {
         var known=t.spotted[side].stats;
-        result.lastKnown={owner:known.owner===undefined?null:known.owner,pillaged:!!known.pillaged,ruined:!!known.ruined};
+        result.lastKnown=knownFields(known);
+        if (t.has('Settlement')) {
+          result.lastKnown.population=known.population;
+          result.lastKnown.supply=known.supply_remaining;
+        }
       }
       return result;
     }));
@@ -77,8 +115,14 @@ var PlayerAPI = (function() {
       will:Victory.will_to_fight.slice(),
       weather:{rain:Game.weather.rain,wind:Game.weather.wind_dir.slice()},
       size:{width:Game.map_grid.width,height:Game.map_grid.height},
+      factions:Game.factions.slice(),
+      ground:Game.location.ground?Object.assign({},Game.location.ground):null,
+      capabilities:{surrender:Game.player_winner===undefined,planMove:canAct(side),queueMove:canAct(side)},
       terrain:terrain,
       own:Units.getFriendlyUnits(side).filter(u=>u.alive).map(ownUnit),
+      recentBattles:(Game.battle_reports||[]).filter(b=>b.attacker===side||b.defender===side)
+        .map(b=>({turn:b.turn,at:coordinate(b.at),winner:b.winner,
+          ownUpdates:b.updates.filter(u=>u.side===side).map(u=>Object.assign({},u))})),
       enemies:Units.getEnemyUnits(side).filter(u=>u.alive&&visible(point(u))).map(seenUnit),
       actions:legalActions(side)
     };
@@ -99,8 +143,63 @@ var PlayerAPI = (function() {
   function perform(side, command) {
     requireSide(side);
     if (Game.player_winner !== undefined) throw new Error('game-over');
+    if (command&&typeof command==='object'&&!Array.isArray(command)&&command.kind==='surrender') {
+      if (Object.keys(command).sort().join(',')!=='kind') throw new Error('invalid-action');
+      // The legacy multiplayer server allows either side to surrender even
+      // while waiting for their opponent. A room authenticates the side.
+      if (Game.type===Game.types.ONLINE && typeof socket!=='undefined' && socket) {
+        if (Game.player!==side) throw new Error('invalid-action');
+        socket.emit('surrender');
+      } else {
+        Game.end(1-side);
+        Game.flushCaches();
+      }
+      return {accepted:true};
+    }
     if (Game.turn !== side || Game.player !== side) throw new Error('wrong-turn');
-    var candidate=legalActions(side).find(action=>matchingAction(action,command));
+    if (command&&typeof command==='object'&&!Array.isArray(command)&&
+        (command.kind==='planMove'||command.kind==='queueMove')) {
+      var keys=Object.keys(command).sort().join(',');
+      var target=command.target;
+      if (keys!=='kind,target,unitId'||!target||typeof target!=='object'||Array.isArray(target)||
+          Object.keys(target).sort().join(',')!=='x,y'||
+          !Number.isInteger(target.x)||!Number.isInteger(target.y)) throw new Error('invalid-action');
+      var unit=Units.getFriendlyUnits(side).find(u=>u.id===command.unitId);
+      var queue=command.kind==='queueMove';
+      if (!unit||!canPlan(unit,side)||(queue&&!(unit.move_target_path_list&&unit.move_target_path_list.length))) throw new Error('invalid-action');
+      var here=point(unit);
+      if(target.x===here.x&&target.y===here.y) throw new Error('invalid-action');
+      // Original path solver rejects impassable, spotted fire, unreachable
+      // routes or invalid retreat constraints without consulting hidden units.
+      if (!unit.prepareMove(target.x,target.y,false,queue)) throw new Error('invalid-action');
+      return {accepted:true};
+    }
+    // Validate the one submitted atomic command against original choices,
+    // rather than recomputing every other unit's paths for each request.
+    var candidate=null;
+    if (matchingAction({kind:'endTurn'},command)) candidate={kind:'endTurn'};
+    else if (command&&typeof command==='object'&&!Array.isArray(command)) {
+      var unit=Units.getFriendlyUnits(side).find(u=>u.id===command.unitId&&u.alive);
+      if (unit) {
+        if (command.kind==='unitAction' && command.action!=='siege' &&
+            unit.getActionChoices().includes(command.action) &&
+            matchingAction({kind:'unitAction',unitId:unit.id,action:command.action},command)) {
+          candidate=command;
+        } else if (command.kind==='clearMove' && unit.move_target_path_list?.length &&
+            matchingAction({kind:'clearMove',unitId:unit.id},command)) {
+          candidate=command;
+        } else if (command.kind==='move') {
+          unit.updatePossibleMoves();
+          var here=point(unit);
+          for (var p of unit.possible_moves||[]) {
+            var at=point(p),move={kind:'move',unitId:unit.id,target:at};
+            if ((at.x!==here.x||at.y!==here.y)&&matchingAction(move,command)) {
+              candidate=move;break;
+            }
+          }
+        }
+      }
+    }
     if (!candidate) throw new Error('invalid-action');
     if(candidate.kind==='endTurn') {
       if (Game.type===Game.types.ONLINE) Action.perform('next_turn');
@@ -113,7 +212,7 @@ var PlayerAPI = (function() {
       if(candidate.kind==='unitAction') Action.perform('unit_action',u,candidate.action);
       else if(candidate.kind==='clearMove') {
         var here=point(u); u.prepareMove(here.x,here.y);
-      } else u.prepareMove(candidate.target.x,candidate.target.y);
+      } else if (!u.prepareMove(candidate.target.x,candidate.target.y)) throw new Error('invalid-action');
     }
     return {accepted:true};
   }

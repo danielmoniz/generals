@@ -101,6 +101,8 @@ def run(seed,port,ui=False,screenshot=None):
         finally:
             server.terminate();server.wait(timeout=12)
 if __name__=='__main__':
+    subprocess.run(['node','prototype/headless/build.cjs'],cwd=ROOT,check=True)
+    subprocess.run(['node','prototype/room/build-assets.cjs'],cwd=ROOT,check=True)
     parser=argparse.ArgumentParser()
     parser.add_argument('--seed',type=int,default=42)
     parser.add_argument('--port',type=int,default=5085)

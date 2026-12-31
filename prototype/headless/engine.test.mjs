@@ -56,4 +56,109 @@ test('reject unrecognized game settings and preserve disabled Siege',()=>{
   assert.throws(()=>createMatch(42,{factions:['__proto__','romans']}),/invalid-factions/);
   assert.throws(()=>createMatch(42,{factions:['chinese','romans']}),/invalid-factions/);
   assert.throws(()=>createMatch(42,{siege:true}),/siege-disabled/);
+  assert.throws(()=>createMatch(42,{location:'northern_ontario'}),/invalid-location/);
+  assert.throws(()=>createMatch(42,{location:'idaho'}),/invalid-location/);
+});
+
+test('legacy long-path, queued waypoint, clear and surrender commands are validated and replayable',()=>{
+  const match=createMatch(42);
+  const p0=match.observe(0),p1=match.observe(1);
+  const id=p0.own[0].id, hiddenId=p1.own[0].id;
+  const own=()=>match.observe(0).own.find(u=>u.id===id);
+  const plan={kind:'planMove',unitId:id,target:{x:12,y:3}};
+  const queue={kind:'queueMove',unitId:id,target:{x:14,y:4}};
+  assert(own().canPlan);
+  assert(!own().canQueue);
+  assert(!p0.actions.some(a=>a.kind==='move'&&a.unitId===id&&a.target.x===12&&a.target.y===3));
+  assert.throws(()=>match.perform(0,queue),/invalid-action/);
+  assert.throws(()=>match.perform(1,{...plan,unitId:hiddenId}),/wrong-turn/);
+  assert.throws(()=>match.perform(0,{...plan,unitId:hiddenId}),/invalid-action/);
+
+  match.perform(0,plan);
+  const prefix=own().plannedPath;
+  assert(prefix.length>own().maxMovement);
+  assert.deepEqual(prefix.at(-1),plan.target);
+  assert(own().canQueue);
+  const before=match.snapshot();
+  for(const invalid of [
+    {...plan,target:{x:0,y:2}}, // cannot silently clear an existing path
+    {...plan,target:{x:-1,y:0}},
+    {...plan,target:{x:99,y:0}},
+    {...plan,target:{x:1.5,y:0}},
+    {...plan,target:{x:'12',y:3}},
+    {...queue,target:{x:13,y:5}}, // impassable known geography
+    {...queue,target:{x:14,y:4,side:1}},
+    {...queue,unitId:hiddenId},
+    {...plan,side:1},
+  ]) {
+    assert.throws(()=>match.perform(0,invalid),/invalid-action/);
+    assert.deepEqual(match.snapshot(),before);
+  }
+  match.perform(0,queue);
+  assert.deepEqual(own().plannedPath.slice(0,prefix.length),prefix);
+  assert.deepEqual(own().plannedPath.at(-1),queue.target);
+  assert(!match.observe(1).enemies.some(e=>e.id===id));
+  match.perform(0,{kind:'clearMove',unitId:id});
+  assert.equal(own().plannedPath.length,0);
+  assert.equal(own().plannedTarget,null);
+  match.perform(0,plan);
+  match.perform(0,queue);
+  match.perform(0,{kind:'endTurn'});
+  const traveled=match.observe(0).own.find(u=>u.id===id);
+  assert.notDeepEqual(traveled.at,p0.own[0].at);
+  assert(traveled.plannedPath.length>0);
+  assert(traveled.plannedPath.length<prefix.length+3);
+
+  // Inactive player can concede exactly as in the original multiplayer.
+  assert.equal(match.observe(0).capabilities.surrender,true);
+  assert.throws(()=>match.perform(0,{kind:'surrender',side:1}),/invalid-action/);
+  match.perform(0,{kind:'surrender'});
+  assert.equal(match.observe(0).winner,1);
+  assert.equal(match.observe(1).winner,1);
+  assert.equal(match.observe(0).capabilities.surrender,false);
+  assert.throws(()=>match.perform(1,{kind:'surrender'}),/game-over/);
+  const restored=restoreMatch(42,{},match.log);
+  assert.deepEqual(restored.snapshot(),match.snapshot());
+  assert.deepEqual(restored.observe(0),match.observe(0));
+  assert.deepEqual(restored.observe(1),match.observe(1));
+});
+
+test('public geometry is consistent while hidden dynamic fields and plans are withheld',()=>{
+  const match=createMatch(42);
+  const [a,b]=[match.observe(0),match.observe(1)];
+  assert.deepEqual(a.factions,b.factions);
+  assert.deepEqual(a.ground,b.ground);
+  assert(a.terrain.some(column=>column.some(tile=>tile.roadSprite?.startsWith('spr_road_'))));
+  const staticFields=t=>({type:t.type,name:t.name,height:t.height,passable:t.passable,
+    road:t.road,roadSprite:t.roadSprite,supplyRoute:t.supplyRoute});
+  for(let x=0;x<a.size.width;x++)for(let y=0;y<a.size.height;y++){
+    const aTile=a.terrain[x][y],bTile=b.terrain[x][y];
+    assert.deepEqual(staticFields(aTile),staticFields(bTile));
+    assert(Number.isFinite(aTile.height));
+    assert.equal(bTile.visible,false);
+    for(const key of ['owner','fire','ruined','pillaged','burned','sacked','supply','population']){
+      assert(!Object.hasOwn(bTile,key));
+    }
+  }
+  assert(a.own.every(u=>u.sprite&&u.maxSupply>0&&u.plannedPath.length===0));
+  const ignition=a.actions.find(action=>action.kind==='unitAction'&&action.action==='start_fire');
+  assert(ignition);
+  const at=a.own.find(u=>u.id===ignition.unitId).at;
+  const hiddenBefore=b.terrain[at.x][at.y];
+  match.perform(0,ignition);
+  assert.equal(match.observe(0).terrain[at.x][at.y].fire,true);
+  assert.deepEqual(match.observe(1).terrain[at.x][at.y],hiddenBefore);
+});
+
+test('room can opt out of diagnostic checkpoint retention without changing rules',()=>{
+  const regular=createMatch(42),compact=createMatch(42,{}, {recordTrace:false});
+  assert.equal(compact.trace.length,0);
+  playTurn(regular,0,false);
+  playTurn(compact,0,false);
+  assert.deepEqual(compact.snapshot(),regular.snapshot());
+  assert.equal(compact.trace.length,0);
+  const restored=restoreMatch(42,{},compact.log,{recordTrace:false});
+  assert.deepEqual(restored.snapshot(),compact.snapshot());
+  assert.deepEqual(restored.observe(1),compact.observe(1));
+  assert.equal(restored.trace.length,0);
 });

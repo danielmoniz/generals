@@ -247,6 +247,19 @@ Game = {
     };
     if (this.finished_battles === undefined) this.finished_battles = [];
     this.finished_battles.push(battle_stats);
+    // Presentation used to discard these when the report was rendered. Keep a
+    // bounded plain record for reconnecting player-facing projections.
+    if (!this.battle_reports) this.battle_reports=[];
+    this.battle_reports.push({
+      turn:this.turn_count, at:{x:battle_stats.location.x,y:battle_stats.location.y},
+      attacker:battle_stats.attacking_side, defender:battle_stats.defending_side,
+      winner:battle_stats.winning_side===undefined?null:battle_stats.winning_side,
+      updates:(battle_stats.unit_updates||[]).map(u=>({
+        side:u.side,name:u.name,event:u.event,alive:u.alive,
+        quantity:u.quantity,active:u.active,injured:u.injured
+      }))
+    });
+    if(this.battle_reports.length>20)this.battle_reports.shift();
   },
 
   updatePossibleUnitMoves: function() {
@@ -357,6 +370,7 @@ Game = {
     this.selected = undefined;
     this.player_selected = [];
     this.turn_actions = {};
+    this.battle_reports = [];
     // Is this needed?
     this.player_supply_roads = [[], []];
     this.weather = new Weather(this.location.climate);

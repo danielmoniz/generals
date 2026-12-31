@@ -1,0 +1,141 @@
+"""Exercise the authoritative rendered UI in two isolated Chromium processes.
+
+Decisions use only the private view delivered to each browser. Commands are
+made through visible unit cards, map tiles and buttons, never injected via WS.
+"""
+import argparse,json,os,subprocess,time
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+ROOT=Path(__file__).resolve().parents[1]
+def move_for(view,unit):
+    moves=[a for a in view['actions'] if a['kind']=='move' and a['unitId']==unit['id']]
+    if not moves:return None
+    return min(moves,key=lambda a:(abs(a['target']['x']-view['size']['width']/2),
+      abs(a['target']['y']-view['size']['height']/2),a['target']['x'],a['target']['y']))
+def run(seed,port,fire,screenshots=None,dynamic=False,planning=False):
+    env={**os.environ,'PORT':str(port),'GENERALS_TEST_SEED':str(seed),'GENERALS_TEST_FIRE':str(fire).lower()}
+    with open(f'/tmp/generals-rendered-{port}.log','w') as log:
+        server=subprocess.Popen(['node','prototype/room/local-match-server.mjs'],cwd=ROOT,env=env,stdout=subprocess.PIPE,stderr=log,text=True)
+        try:
+            fixture=json.loads(server.stdout.readline());url=fixture['url'].rstrip('/')
+            with sync_playwright() as p:
+                launch={'headless':True,'args':['--no-sandbox','--no-zygote','--single-process','--disable-gpu']}
+                if os.getenv('CHROMIUM_PATH'):launch['executable_path']=os.environ['CHROMIUM_PATH']
+                browsers=[p.chromium.launch(**launch) for _ in range(2)]
+                pages=[b.new_page(viewport={'width':1300,'height':850}) for b in browsers]
+                errors=[];assets=set()
+                for page in pages:
+                    page.on('pageerror',lambda e:errors.append(str(e)))
+                    page.on('console',lambda e:errors.append(e.text) if e.type=='error' else None)
+                    page.on('response',lambda r:assets.add(r.url) if '/game-assets/' in r.url and r.status==200 else errors.append(str(r.status)+' '+r.url) if r.status>=400 else None)
+                    page.on('dialog',lambda d:d.accept())
+                def frame(page):
+                    page.locator('#status[data-seq]').wait_for()
+                    return page.evaluate('window.generalsFrame')
+                room='local';tokens=fixture['tokens']
+                if dynamic:
+                    page=pages[0];page.goto(url+'/game')
+                    page.locator('#setup-key').fill(fixture['setupSecret'])
+                    page.locator('#map-size').select_option('miniature')
+                    page.locator('#faction0').select_option('aztecs');page.locator('#faction1').select_option('carthage')
+                    page.locator('#create').click()
+                    page.locator('#status[data-seq]').wait_for()
+                    room=page.locator('#invite-room').inner_text();tokens=[page.locator('#token').input_value(),page.locator('#invite-token').inner_text()]
+                    assert tokens[0]!=tokens[1] and room!='local'
+                    initial=frame(page)
+                    assert initial['view']['factions']==['aztecs','carthage']
+                def connect(side):
+                    page=pages[side];page.goto(url+'/game')
+                    page.locator('#room').fill(room);page.locator('#token').fill(tokens[side]);page.locator('#connect').click()
+                    return frame(page)
+                frames=[initial if dynamic else connect(0),connect(1)];seq=0;fires=0;private=0
+                if screenshots:
+                    screenshots.mkdir(parents=True,exist_ok=True)
+                    pages[0].locator('#game').screenshot(path=screenshots/f'{"dynamic" if dynamic else "fire" if fire else "no-fire"}-initial.png')
+                def verify():
+                    nonlocal private
+                    for side,f in enumerate(frames):
+                        assert f['type']=='state' and f['seq']==seq
+                        view=f['view'];assert view['side']==side
+                        assert all(u['side']==side for u in view['own'])
+                        assert all(u['side']!=side and 'plannedPath' not in u and 'supply' not in u for u in view['enemies'])
+                        if view['turn']!=side and view['winner'] is None:
+                            assert not view['actions'] and not view['enemies'];private+=1
+                    assert not errors,errors
+                def act(side,command,right=False):
+                    nonlocal frames,seq
+                    page=pages[side]
+                    if command['kind']=='endTurn':page.locator('#end-turn').click()
+                    else:
+                        page.locator('[data-unit="'+command['unitId']+'"]').click()
+                        if command['kind']=='move':
+                            target=command['target'];tile=page.locator(f'[data-x="{target["x"]}"][data-y="{target["y"]}"]')
+                            tile.click(button='right' if right else 'left')
+                            if not right:page.locator('#move-here').click()
+                        else:page.locator('[data-action="'+command['action']+'"]').click()
+                    seq+=1
+                    for page in pages:page.locator(f'#status[data-seq="{seq}"]').wait_for()
+                    frames=[page.evaluate('window.generalsFrame') for page in pages];verify()
+                verify();t0=time.monotonic()
+                if planning:
+                    # Historical right-click controls, including queued plans and inactive concession.
+                    page=pages[0];unit=frames[0]['view']['own'][0];uid=unit['id']
+                    page.locator('[data-unit="'+uid+'"]').click()
+                    def path():
+                        return next(u['plannedPath'] for u in frames[0]['view']['own'] if u['id']==uid)
+                    def click(x,y,queue=False):
+                        nonlocal frames,seq
+                        page.locator(f'[data-x="{x}"][data-y="{y}"]').click(button='right',modifiers=['Shift'] if queue else [])
+                        seq+=1
+                        for p in pages:p.locator(f'#status[data-seq="{seq}"]').wait_for()
+                        frames=[p.evaluate('window.generalsFrame') for p in pages];verify()
+                    click(12,3);prefix=path();assert len(prefix)>unit['maxMovement']
+                    click(14,4,True);assert path()[:len(prefix)]==prefix and len(path())>len(prefix)
+                    assert page.locator('.tile.planned').count()>0
+                    click(unit['at']['x'],unit['at']['y']);assert not path()
+                    click(12,3);click(14,4,True)
+                    act(0,{'kind':'endTurn'})
+                    page.locator('#surrender').click();seq+=1
+                    for p in pages:p.locator(f'#status[data-seq="{seq}"]').wait_for()
+                    frames=[p.evaluate('window.generalsFrame') for p in pages];verify()
+                    assert [f['view']['winner'] for f in frames]==[1,1]
+                    print(json.dumps({'planningUI':True,'accepted':seq,'initialPathLength':len(prefix),'winner':1,'errors':errors}),flush=True)
+                    for b in browsers:b.close()
+                    return
+                for turn in range(40):
+                    if frames[0]['view']['winner'] is not None:break
+                    side=frames[0]['view']['turn']
+                    if fire and turn<2:
+                        action=next((a for a in frames[side]['view']['actions'] if a['kind']=='unitAction' and a['action']=='start_fire'),None)
+                        if action:act(side,action);fires+=1
+                    for i,unit in enumerate(frames[side]['view']['own']):
+                        move=move_for(frames[side]['view'],unit)
+                        if move:
+                            on_friendly=any(u['at']==move['target'] for u in frames[side]['view']['own'])
+                            act(side,move,right=(i%2==0 or on_friendly))
+                    act(side,{'kind':'endTurn'})
+                    if turn==2:
+                        frames[1]=connect(1);verify()
+                    if dynamic and turn==2:break # setup smoke; random scenario need not end here
+                winners=[f['view']['winner'] for f in frames]
+                if not dynamic:
+                    assert winners[0] is not None and winners[0]==winners[1],winners
+                    assert bool(fires)==fire
+                assert private and len(assets)>4,(private,len(assets))
+                if screenshots:pages[0].locator('#game').screenshot(path=screenshots/f'{"dynamic" if dynamic else "fire" if fire else "no-fire"}-end.png')
+                print(json.dumps({'seed':seed,'fire':fire,'dynamicSetup':dynamic,'winner':winners[0],'accepted':seq,'fires':fires,
+                  'privateInactiveFrames':private,'assetsLoaded':len(assets),'seconds':round(time.monotonic()-t0,2),'errors':errors}),flush=True)
+                for b in browsers:b.close()
+        finally:
+            server.terminate();server.wait(timeout=15)
+if __name__=='__main__':
+    subprocess.run(['node','prototype/headless/build.cjs'],cwd=ROOT,check=True)
+    subprocess.run(['node','prototype/room/build-assets.cjs'],cwd=ROOT,check=True)
+    p=argparse.ArgumentParser();p.add_argument('--seed',type=int,default=42);p.add_argument('--port',type=int,default=5085)
+    p.add_argument('--fire',choices=['yes','no','both'],default='both');p.add_argument('--screenshots',type=Path);p.add_argument('--dynamic',action='store_true');p.add_argument('--planning',action='store_true')
+    a=p.parse_args()
+    if a.planning:run(a.seed,a.port,True,a.screenshots,planning=True)
+    elif a.dynamic:run(a.seed,a.port,True,a.screenshots,True)
+    else:
+        for fire in [False,True]:
+            if a.fire=='both' or fire==(a.fire=='yes'):run(a.seed,a.port,fire,a.screenshots)

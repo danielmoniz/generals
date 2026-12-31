@@ -130,3 +130,49 @@ original exact rules build subsequently restored the same persisted match. This 
 original rendered UI's full migration. Hosted idle
 hibernation, long/large matches, account/invitation lifecycle, all old options,
 and production auth/security remain unverified. No public infrastructure used.
+
+## Rendered authoritative gate
+
+The projection-only /game client uses original terrain, road and faction
+sprites, player-safe geography, fog/remembered terrain, unit stats and bounded
+own battle reports. It supports left inspection, right-click plans, Shift+right
+queueing, clear, touch buttons, unit actions, end turn and surrender. Original
+Crafty/jQuery remains runnable separately. Two locally created player tokens
+are scoped and hashed; creation requires a private setup key and a persistent
+room registry cap. The client never receives the original full-world simulation.
+
+Final two independent real Chromium matches (seed 42) through visible controls:
+33 no-fire and 43 fire commands, both natural winner 1; 2 ignitions in fire
+case, 34/44 private inactive frames, 12/13 original asset URLs loaded,
+reconnect, no page or console errors (~18/26s under concurrent test load).
+A dynamic Aztec/Carthage room created in the UI played 17 accepted commands
+across three turns and reconnected; 16 original assets loaded. It was a setup
+smoke, not a claimed natural win. The legacy mouse planning probe and new
+rendered planning probe passed: 15-tile route, queue, clear/replan, end turn
+and inactive surrender, five exact legacy/headless path snapshots.
+
+The native engine now replays all six stress browser matches (122 enriched
+immutable half-turn checkpoints, including actual blind-contact battles and
+fire/rain) exactly, with replay restoration. Two actual old approximate
+reachability-overlay false positives were found (seed314 battle retreat,
+seed43 ordinary no-fog move). The player API now checks advertised destinations
+with the existing path planner; targeted rejected-command regressions prove
+these are not offered or accepted. Existing legacy rules are retained.
+
+Additional native matrix: seed314 Aztecs/Carthage natural victory (40 commands,
+232 hidden-unit assertions), seed17 Romans/Aztecs natural victory (46, 301),
+seed43 no-fog 8-turn smoke (33), seed7 small-map 2-turn smoke (12, 130).
+Concurrent duplicate/competing same-role WS actions accepted once per sequence,
+other room unaffected, exact restart/reconnect, setup cap and role boundaries
+verified. Incomplete Northern Ontario/Idaho climate data explicitly rejected;
+no invented rules. Server full-world diagnostic trace disabled and filtered
+views cached per accepted revision. Rich ancillary overlays/long larger-map
+play, production room expiry/revocation and hosted hibernation remain open.
+
+Final suite: 122 original unit tests, 6 headless tests, 6 room tests (default
+run), plus optional 500-event load test all passed. Final load test accepted
+500 legitimate repeated replans in 119.1s, exact 28,087-byte filtered frame
+restored in 5.4s after complete runtime loss; 501st action rejected before
+and after restart. Full strict legal-list generation costs more than the old
+approximate overlay, while targeted command replay is faster. These are
+local measurements, not hosted performance guarantees.

@@ -25,7 +25,7 @@ const files = [
 const output = process.argv[2] || path.join(__dirname, 'generated.mjs');
 const parts = [
   '// Generated from original game sources by prototype/headless/build.cjs; do not edit.',
-  'export function createMatch(seed=42, overrides={}) {',
+  'export function createMatch(seed=42, overrides={}, runtimeOptions={}) {',
   "if (!Number.isSafeInteger(seed) || seed<0 || seed>0xffffffff) throw new Error('seed out of range');",
   // Classic script implicit globals stay local to this match, never Workers global.
   'var Noise, Pathfind, Battle, remaining_color, attackers_active, defenders_active, Game, Pathing, Victory, LineOfSight, LineOfSightBlocking, initState;',
@@ -48,7 +48,7 @@ for (const file of files) {
   parts.push('// Source: '+file+'\n'+code);
 }
 parts.push(fs.readFileSync(path.join(__dirname,'match-interface.js'),'utf8'));
-parts.push('}\nexport function restoreMatch(seed,options,log){const m=createMatch(seed,options);for(const {side,command} of log)m.perform(side,command);return m;}');
+parts.push('}\nexport function restoreMatch(seed,options,log,runtimeOptions){const m=createMatch(seed,options,runtimeOptions);for(const {side,command} of log)m.perform(side,command);return m;}');
 var sourceText=parts.join('\n;\n')+'\n';
 const hash=crypto.createHash('sha256').update(sourceText).digest('hex');
 fs.writeFileSync(output,sourceText+'export const RULES_HASH='+JSON.stringify(hash)+';\n');

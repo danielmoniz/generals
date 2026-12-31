@@ -1,81 +1,87 @@
 # Generals
 
-A browser-based, two-player turn-based strategy game. This rescue branch preserves
-the original Crafty/jQuery game while restoring a runnable, testable baseline.
-**Development/local testing only**: the legacy multiplayer relay trusts clients'
-state and usernames. Do not expose it publicly before the room/authentication work.
+Two-player turn-based strategy. The rescue branch preserves the original game
+rules and artwork, adds a server-authoritative multiplayer browser prototype,
+and leaves the legacy Crafty/jQuery game runnable.
 
-## Start
+## Play the authoritative prototype locally
 
-- Node.js 22 or 24, npm.
-- `npm ci`
-- `npm start` (defaults to http://localhost:5000; use `PORT` to override).
-- Hotseat: click **Start local hotseat game**, choose options and **Start!**
-- Multiplayer: open two different browser profiles/windows, choose different
-  names, click the other name in the chat list, accept the invitation, then
-  start the game. Siege is disabled intentionally until its behavior is verified.
-
-## Baseline tests
-
-`npm test` runs all the existing Mocha tests once. Legacy tests use the actual
-weather RNG module and explicit exception matchers.
-
-Optional real-browser deterministic integration tests (Python Playwright):
+Node.js 22 or 24. From the repository:
 
 ```sh
-python -m pip install playwright
-python -m playwright install chromium
-python tools/browser-sync-probe.py --seed 42 --turns 8
-python tools/browser-sync-probe.py --seed 42 --turns 14 --movement
-python tools/browser-sync-probe.py --seed 42 --turns 24 --stress --relay-delay-ms 150
-# Alternatively: CHROMIUM_PATH=/path/to/chromium python tools/browser-sync-probe.py
+npm ci
+cd prototype/room
+npm ci
+npm start
 ```
 
-The probe launches a local server and two independent browser processes,
-uses the original lobby, game simulation and Socket.IO messages, then compares
-half-turn state, event order and RNG calls. The seeded test-only server wrapper
-makes the original map creation and shared gameplay seed reproducible.
-These comparisons are developer tests; they intentionally inspect common game
-state, not a fair player-facing agent API.
+Open **http://127.0.0.1:5085/game** in two independent browser profiles. The local
+server prints a room named `local` and two temporary player tokens; enter a
+different one in each browser. Alternatively, use the printed setup key to
+create a private room with chosen factions, map and options, then share its
+second player token privately. Select units and inspect terrain with left
+click; right click to plan, Shift+right click to queue; or use the Move here
+buttons (touch-friendly). End Turn sends server-validated orders. Rejoin with
+the same room/token to resume.
 
-## Player JSON interface (prototype)
+The original sprites and familiar controls now use the authoritative private
+projection, not the complete simulation. `/play` remains a plain diagnostic
+client. See [room setup](prototype/room/README.md).
 
-`PlayerAPI.observe(side)` returns player-filtered JSON (terrain knowledge,
-own units, visible opponents and legal atomic actions). `PlayerAPI.perform(side,
-command)` accepts only a currently listed action on that player's turn.
-It invokes the existing Game/Unit/Action code; no duplicate simulation. Move
-choices are one-turn reachable positions; queued multi-turn paths and full
-menu interaction are not yet exposed. The browser adapter is not a security
-boundary while the legacy peer-relay game still has complete state locally.
+**Local development only.** Neither the legacy peer relay nor the new private
+prototype is ready for a public service. See the [canary checklist](docs/hosted-canary.md).
 
-`python tools/player-api-probe.py --seed 42` exercises the real online lobby,
-two independent browsers and a complete observed-information playthrough.
+## Tests and fast game-design loop
 
-## Room protocol feasibility
+From the repository root:
 
-`cd prototype/room && npm ci && npm test` tests a local, separate Durable Object
-prototype (no deployment or Cloudflare account). See the [room proof](prototype/room/README.md).
+```sh
+npm test
+npm run test:headless
+npm run play:json -- --seed 42 --selfplay
+```
 
-## Rescue plan
+The JSONL runner is an alternative interface to the same original rules,
+not a second simulation. See [headless setup](prototype/headless/README.md).
+For the real Workers/SQLite protocol tests:
 
-1. **Complete:** runnable baseline, disabled Siege, hotseat and two-browser startup.
-2. **Regression verified:** multiple seeded no-fire/fire games, mixed action
-   order, hidden-contact battles, weather and complete wins. Historical
-   divergence remains open; no speculative rules change.
-3. **Prototype verified:** original renderer-free rules, authenticated authoritative
-   room, ordered replay restoration, and private player-specific views.
-4. **Next:** migrate original graphics/setup to the authoritative protocol;
-   test larger maps and all supported actions, security and lifecycle; privately
-   test hosting before any deployment. Revisit Siege and broader UI afterward.
+```sh
+cd prototype/room
+npm ci
+npm test
+```
 
-Do not merge into master or deploy based on the local smoke tests. See
-[rescue evidence](docs/rescue-evidence.md).
+Optional browser tests (Python Playwright and Chromium; set `CHROMIUM_PATH` if needed):
 
-## Renderer-free and authoritative play (local prototypes)
+```sh
+python tools/rendered-browser-probe.py --fire both
+python tools/rendered-browser-probe.py --planning
+python tools/rendered-browser-probe.py --dynamic
+python tools/browser-sync-probe.py --seed 42 --turns 24 --stress --relay-delay-ms 150
+```
 
-- `npm run test:headless` tests the original rules without a renderer; see [headless setup](prototype/headless/README.md).
-- `npm run play:json -- --seed 42` starts a JSONL developer runner; add `--selfplay` for a complete observation-only match.
-- `cd prototype/room && npm ci && npm test` verifies the local authoritative Workers/SQLite match.
-- `npm start` from that room directory starts a loopback-only test server; open `/play` using the temporary role tokens it prints. See [room setup](prototype/room/README.md).
+These use independently connected real browsers. The old peer stress diagnostic
+intentionally examines shared state; agents should use their separate player views.
 
-The legacy game and the authoritative diagnostic client remain separate. Neither is ready for public deployment.
+## Legacy baseline
+
+`npm start` from the root starts the original game at http://localhost:5000.
+Choose **Start local hotseat game**, or use independent browser profiles with
+different lobby names and invite the other player. The old peer relay trusts
+its players; it is not a secure multiplayer service. Unfinished Siege and
+incomplete factions remain disabled.
+
+## Rescue status
+
+- Runnable original game and **122 legacy tests**.
+- Seeded fire/no-fire, actual blind-contact battles, weather, delayed relays
+  and complete matches tested; historical desynchronization is not reproduced.
+- Original renderer-free rules, exact replay, player-specific JSON and private
+  authoritative WebSocket/SQLite rooms tested.
+- Original sprite-based browser UI, setup/invitations, planning/queue/clear,
+  turn flow, reconnect, and natural victory tested.
+- Next: broader larger-map/option/long-match parity, room lifecycle and abuse
+  safeguards, bounded hosted private canary. Revisit remaining visual overlays
+  and Siege only after the base is reliable.
+
+[Technical evidence](docs/rescue-evidence.md)

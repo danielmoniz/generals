@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Generals — Authoritative match</title>
+<style>
+:root{font-family:system-ui,Arial,sans-serif;color-scheme:dark;--bg:#111715;--panel:#1b2420;--line:#455248;--ink:#e7eadf;--accent:#d0bd78;--tile:32px}
+*{box-sizing:border-box}body{margin:0;color:var(--ink);background:var(--bg);line-height:1.4}
+header{display:flex;align-items:center;gap:15px;padding:16px 20px;border-bottom:1px solid var(--line);background:#0d120f}
+h1{font:600 26px Georgia,serif;letter-spacing:3px;margin:0;color:#e8d8a0} header small{color:#a0aa9c}a{color:#d0c48e}
+#main{padding:16px;max-width:1600px;margin:auto}h2{font-size:16px;letter-spacing:.6px;color:#d8c88b;margin:0 0 10px}h3{font-size:13px;color:#b5c1b3;margin:14px 0 8px;text-transform:uppercase;letter-spacing:.9px}
+section{border:1px solid var(--line);background:var(--panel);padding:14px;border-radius:6px}
+#setup-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;max-width:950px}form{display:grid;gap:10px}
+label{display:grid;gap:4px;font-size:13px;color:#c3cbbd}input,select,button{font:inherit;color:var(--ink);background:#202c25;border:1px solid #586657;border-radius:4px;padding:7px 10px}
+input[type=checkbox]{accent-color:#c6bb79}label.check{display:flex;align-items:center;gap:5px}
+button{cursor:pointer}button:disabled{opacity:.45;cursor:default}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #d9bf63;outline-offset:2px}
+.primary{color:#131a13;background:#d4c68c;border-color:#d4c68c;font-weight:650}.danger{border-color:#92564e;color:#f0b7af}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+details summary{cursor:pointer;color:var(--accent);font-size:14px}.checks{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:8px}
+#game{margin-top:14px}#topbar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;border:1px solid var(--line);padding:9px 12px;background:#09100d;border-radius:5px;margin-bottom:10px}
+#status{font-weight:650;color:#f1e9c9}#weather{color:#b5c5ca}.will-group{display:flex;gap:6px;align-items:center;min-width:175px}.will-track{height:9px;width:58px;border:1px solid #828c80;background:#141c17}.will-track span{display:block;height:100%}.blue{background:#528bc6}.white{background:#eee8d9}
+#layout{display:grid;grid-template-columns:minmax(0,var(--board-width,610px)) minmax(260px,310px);gap:12px;align-items:start}#layout>div{min-width:0}
+#board-wrap{overflow:auto;max-width:100%;border:1px solid #677361;background:#080e0a;padding:4px;border-radius:4px}
+#board{display:grid;grid-auto-rows:var(--tile);grid-template-columns:repeat(var(--cols),var(--tile));width:max-content;isolation:isolate}
+.tile{position:relative;border:0;border-radius:0;padding:0;width:var(--tile);height:var(--tile);color:inherit;overflow:hidden;line-height:1;background:#576d14}
+.tile:disabled{opacity:1;cursor:default}.tile:focus-visible{z-index:2;outline:2px solid #f4d44d;outline-offset:-2px}
+.tile-art{position:absolute;inset:0;background-repeat:no-repeat;image-rendering:pixelated;pointer-events:none}
+.fog{position:absolute;inset:0;background:#111914a0;pointer-events:none;z-index:2}
+.tile.legal::after{content:'';position:absolute;inset:1px;border:1px solid #8ce8b4;box-shadow:inset 0 0 0 1px #284b3e;pointer-events:none}
+.tile.planned::before{content:'';position:absolute;inset:30%;background:#e4b650a0;border-radius:50%;z-index:4;pointer-events:none}
+.tile.inspected{outline:2px solid #d3b980;outline-offset:-2px}
+.tile.selected::after{content:'';position:absolute;inset:0;border:2px solid #ffdb6f;z-index:5;pointer-events:none}
+.unit-sprite{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;image-rendering:pixelated;pointer-events:none;z-index:3}
+.unit-badge{position:absolute;bottom:1px;right:1px;background:#0a100a;color:white;font-size:10px;padding:1px 2px;z-index:6;border-radius:2px;pointer-events:none}
+#board-caption{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;color:#a6b2a1;font-size:12px;margin-top:8px}
+#units{display:grid;gap:5px}.unit-card{display:grid;grid-template-columns:32px 1fr;gap:7px;text-align:left;padding:7px;align-items:center;width:100%}
+.unit-card img{width:32px;height:32px;image-rendering:pixelated}.unit-card.selected{border-color:#d2be71;background:#383d29}.unit-card strong{font-size:14px}.unit-card small{display:block;color:#b3c0b1;font-size:12px}
+#selected-info{font-size:13px;padding:10px 0;color:#d1dccc}.stats{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+#actions{display:flex;flex-wrap:wrap;gap:6px}.muted{color:#a1ad9f;font-size:13px}#error{color:#ffb0a5;min-height:20px}
+#invite-box{margin:10px 0;padding:10px;border:1px dashed #a89d6a;color:#e5d9a9}code{overflow-wrap:anywhere}
+[hidden]{display:none!important}
+@media(max-width:760px){#main{padding:8px}#setup-grid,#layout{grid-template-columns:1fr}header{padding:10px}header small{display:none}#topbar{gap:6px}.will-group{min-width:120px}}
+</style>
+<script type="module" src="/game-client.js"></script></head>
+<body><header><h1>GENERALS</h1><small>Authoritative multiplayer • rescue preview</small><a href="/play">Diagnostic client</a></header>
+<main id="main">
+<div id="setup-grid">
+<section><h2>Join / resume a game</h2>
+<form id="join-form"><label>Room<input id="room" value="local" autocomplete="off" required></label>
+<label>Private player token<input id="token" type="password" autocomplete="off" required></label>
+<button id="connect" class="primary">Join game</button></form>
+<p class="muted">Each player has their own room token. Reconnect using the same token to resume the match.</p></section>
+<section><h2>Create a new game</h2>
+<form id="create-form"><label>Setup key<input id="setup-key" type="password" autocomplete="off" required></label>
+<div class="pair"><label>Blue faction<select id="faction0"><option value="mongols">Mongols</option><option value="romans">Romans</option><option value="carthage">Carthage</option><option value="aztecs">Aztecs</option></select></label><label>White faction<select id="faction1"><option value="romans">Romans</option><option value="mongols">Mongols</option><option value="carthage">Carthage</option><option value="aztecs">Aztecs</option></select></label></div>
+<div class="pair"><label>Map size<select id="map-size"><option value="miniature">Miniature</option><option value="tiny" selected>Tiny</option><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option></select></label><label>Location<select id="location"><option value="black_forest">Black Forest</option><option value="test">Open terrain</option></select></label></div>
+<label>Experience<select id="experience"><option>Advanced</option><option>Intermediate</option><option>Beginner</option><option>Custom</option></select></label>
+<details><summary>Game options</summary><div class="checks" id="game-options">
+<label class="check"><input type="checkbox" data-option="fog_of_war" checked>Fog of war</label>
+<label class="check"><input type="checkbox" data-option="fire" checked>Fire</label>
+<label class="check"><input type="checkbox" data-option="line_of_sight_blocking" checked>Line-of-sight blocking</label>
+<label class="check"><input type="checkbox" data-option="live_off_land" checked>Live off the land</label>
+<label class="check"><input type="checkbox" data-option="dissent" checked>Dissent</label>
+<label class="check"><input type="checkbox" data-option="advanced_victory">Advanced victory</label>
+<label class="check"><input type="checkbox" data-option="city_based_supply">City-based supply</label>
+</div></details><button id="create" class="primary">Create private room</button></form>
+<p class="muted">Siege is disabled until its rules are verified. Setup requires the local host's key.</p></section>
+</div>
+<div id="invite-box" hidden><strong>Invite the second player privately</strong><div>Room: <code id="invite-room"></code></div><div>White player token: <code id="invite-token"></code></div><p class="muted">Share only this invitation with the other player. It grants control of White.</p><button id="hide-invite">Hide invitation</button></div>
+<div id="error" role="alert"></div>
+<div id="game" hidden>
+<div id="topbar"><span id="status" role="status">Connecting…</span><div id="weather"></div><div id="will"></div><div class="row"><label>Zoom<select id="zoom"><option value="32">Classic</option><option value="40" selected>Large</option><option value="48">XL</option></select></label><button id="disconnect">Disconnect</button></div></div>
+<div id="layout">
+<div><div id="board-wrap"><div id="board" aria-label="Generals map"></div></div>
+<div id="board-caption"><span>Left-click to inspect; right-click plans, Shift + right-click queues. Touch: inspect, then Move here.</span><span>1–9 select · P pillage · C capture · F fire · Space end turn</span></div></div>
+<section><h2 id="unit-title">Army</h2><div id="units"></div>
+<div id="selected-info"></div><h3>Selected terrain</h3><div id="tile-info" class="muted"></div><div id="tile-actions" class="row" style="margin:8px 0"></div><h3>Actions</h3><div id="actions"></div>
+<div class="row" style="margin-top:14px"><button id="end-turn" class="primary">End turn</button><button id="surrender" class="danger">Surrender</button></div>
+<div id="recent-battles"></div><p id="turn-hint" class="muted"></p></section>
+</div>
+</div>
+</main></body></html>

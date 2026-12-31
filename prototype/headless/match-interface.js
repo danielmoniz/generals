@@ -2,6 +2,9 @@
     // This boundary supports only original game settings, not arbitrary
     // property injection into the old global Game object.
     if (!overrides || typeof overrides!=='object' || Array.isArray(overrides)) throw new Error('invalid-options');
+    if (!runtimeOptions || typeof runtimeOptions!=='object' || Array.isArray(runtimeOptions) ||
+        Object.keys(runtimeOptions).some(k=>k!=='recordTrace') ||
+        (Object.hasOwn(runtimeOptions,'recordTrace')&&typeof runtimeOptions.recordTrace!=='boolean')) throw new Error('invalid-runtime-options');
     var settings = {};
     var options = Object.assign({
       map_size:'tiny', factions:['mongols','romans'],
@@ -19,7 +22,7 @@
       } else if (key==='factions') {
         if (!Array.isArray(value) || value.length!==2 || !value.every(name=>typeof name==='string'&&Object.hasOwn(Factions,name)&&!Factions[name].disabled&&Array.isArray(Factions[name].units))) throw new Error('invalid-factions');
       } else if (key==='location') {
-        if (typeof value!=='string' || !Object.hasOwn(locations,value)) throw new Error('invalid-location');
+        if (typeof value!=='string' || !Object.hasOwn(locations,value) || !locations[value].ground || !locations[value].climate) throw new Error('invalid-location');
       } else throw new Error('unsupported-option:'+key);
     }
     if (options.siege===true) throw new Error('siege-disabled');
@@ -60,10 +63,13 @@
         started:f.turn_started,spread:f.will_spread??null})).sort((a,b)=>a.at.x-b.at.x||a.at.y-b.at.y)
     });
   }
-  function onGameTick(){trace.push(snapshot());}
-  var originalNextTurn=Game.nextTurn;
-  Game.nextTurn=function(){var result=originalNextTurn.apply(this,arguments);onGameTick();return result;};
-  trace.push(snapshot());
+  // Diagnostics are useful in local parity tests but not retained by the
+  // authoritative production room. snapshot() remains a private test hook.
+  if(runtimeOptions.recordTrace!==false){
+    var originalNextTurn=Game.nextTurn;
+    Game.nextTurn=function(){var result=originalNextTurn.apply(this,arguments);trace.push(snapshot());return result;};
+    trace.push(snapshot());
+  }
   function requireSide(side){
     if(side!==0&&side!==1) throw new Error('invalid-side');
   }
