@@ -64,3 +64,13 @@ hosting publicly, extract the real simulation from the Crafty event layer,
 with a stable ordered action contract, authoritative state, deterministic RNG,
 and separate player-specific observations. Test those observations against
 fog-of-war and avoid passing shared diagnostic state to player agents.
+
+## Shared player API
+
+Seed 42: two real independently connected browser clients made 33 legal JSON
+commands over seven decision turns, completed a natural victory for player 1,
+with nine hidden-enemy observations and no private-enemy field leak detected.
+~4.87 seconds play time (excluding startup), no page errors. Rejects false unit
+IDs, extra claimed side and disabled Siege. The existing peer relay is still
+not an authentication boundary; the contract is a foundation for the native
+authoritative host, not an implementation of it.

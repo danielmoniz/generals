@@ -37,6 +37,19 @@ makes the original map creation and shared gameplay seed reproducible.
 These comparisons are developer tests; they intentionally inspect common game
 state, not a fair player-facing agent API.
 
+## Player JSON interface (prototype)
+
+`PlayerAPI.observe(side)` returns player-filtered JSON (terrain knowledge,
+own units, visible opponents and legal atomic actions). `PlayerAPI.perform(side,
+command)` accepts only a currently listed action on that player's turn.
+It invokes the existing Game/Unit/Action code; no duplicate simulation. Move
+choices are one-turn reachable positions; queued multi-turn paths and full
+menu interaction are not yet exposed. The browser adapter is not a security
+boundary while the legacy peer-relay game still has complete state locally.
+
+`python tools/player-api-probe.py --seed 42` exercises the real online lobby,
+two independent browsers and a complete observed-information playthrough.
+
 ## Room protocol feasibility
 
 `cd prototype/room && npm ci && npm test` tests a local, separate Durable Object
