@@ -1,0 +1,35 @@
+# Rescue baseline evidence
+
+Original master: `2ed47b1995349b8792d5039057076ec4284584bd`.
+Prior A* source: `git show 2ed47b1^:public/lib/astar.js` (existing licensed
+725-line source; restores dangling external symlink without introducing a new algorithm).
+
+**Node v24.24.0, npm 11.21.3, Express 4.22.3, Socket.IO 4.8.4, Mocha 11.8.2.**
+The browser receives the matching Socket.IO client from the server. Two Socket.IO
+compatibility changes: room Set size, and `socket.to(room).emit` for peer routing.
+The dev-only automatic hotseat/start clicks were removed. Unfinished Siege is
+disabled in settings and the browser menu; existing implementation remains.
+
+First run of legacy unit suite: 114 passed / 7 failed. Five failures were ambiguous
+exception assertions on modern Node; changed to actual regex matchers. Two wind
+failures came from the test importing Weather instead of Random, plus a reversed
+neutral/non-neutral predicate in Weather. Correctly mock and restore Random and
+fix predicate to match existing test specification. Rerun: **121 passed**.
+
+Actual local Chromium initial screen, hotseat game creation (15x8 map, 9 units),
+two independent browser lobby invitations and game creation tested; no page
+errors. Seed 42 for two independent original game clients:
+
+| Scenario | Half-turn checkpoints matched | RNG draws matched | Ignitions | Max tiles burned/on fire |
+| --- | ---: | ---: | ---: | ---: |
+| No fire, 8 turns | 17 | 12 | 0 | 0 |
+| Fire, 8 turns | 17 | 45 | 2 | 4 |
+
+This does NOT reproduce the reported historic desynchronization. Both clients
+ran the real rules rather than duplicate models. Captured state excludes
+UI-specific/fog-rendering caches; the test-only recorder sees shared game state,
+which must not be exposed to automated player agents.
+
+No deployment, account changes or public hosting. The legacy relay remains
+insecure (unvalidated client actions, replay/turn ordering, reconnect state,
+client visibility) and is not a production multiplayer architecture.

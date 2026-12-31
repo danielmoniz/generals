@@ -33,7 +33,7 @@ app.get('*', function(req, res) {
 
 var server = http.createServer(app);
 
-var io = require('socket.io').listen(server);
+var io = new (require('socket.io').Server)(server);
 require('./chat/chat-listeners.js')(io);
 require('./chat/game-listeners')(io);
 

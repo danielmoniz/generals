@@ -2,11 +2,13 @@
 var assert = require("assert");
 
 var Weather = require("../public/src/weather");
-Random = require("../public/src/weather");
+var Random = require("../public/src/random");
 
 describe('Weather', function() {
 
+  var originalRandom;
   beforeEach(function() {
+    originalRandom = Random.random;
     var climate = {
       chance_of_wind: 0.5,
       chance_of_wind_change: 0.5,
@@ -15,6 +17,8 @@ describe('Weather', function() {
     };
     this.weather = new Weather(climate);
   });
+
+  afterEach(function() { Random.random = originalRandom; });
 
   function setRandom(number) {
     Random.random = function() {
@@ -54,9 +58,6 @@ describe('Weather', function() {
       };
     });
 
-    afterEach(function() {
-      Random = require("../public/src/weather");
-    });
 
     it('should update wind direction to bounce between neutral and a direction', function() {
       var weather = this.weather;
@@ -119,9 +120,6 @@ describe('Weather', function() {
       assert.equal(direction[1], y);
     }
 
-    afterEach(function() {
-      Random = require("../public/src/weather");
-    });
 
     it('should return a direction coordinate depending on random value', function() {
       var weather = this.weather;
@@ -158,9 +156,6 @@ describe('Weather', function() {
       assert.equal(direction[1], y);
     }
 
-    afterEach(function() {
-      Random = require("../public/src/weather");
-    });
 
     it('should error input causes a result of undefined', function() {
       var weather = this.weather;
@@ -202,9 +197,6 @@ describe('Weather', function() {
       };
     });
 
-    afterEach(function() {
-      Random = require("../public/src/weather");
-    });
 
     it('should update rain to bounce between 0 and 1 given sufficiently low random value', function() {
       var weather = this.weather;

@@ -119,6 +119,8 @@ var Options = function() {
       game_object[key] = value;
     }
 
+    // Keep unfinished optional Siege rules out of the rescue baseline.
+    game_object.siege = false;
     game_object.faction_data = Factions;
 
     this.setMapSize(game_object);

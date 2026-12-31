@@ -133,27 +133,27 @@ describe('RetreatConstraints', function() {
       var tile = { x: 14, y: 6 };
       assert.throws(function() {
         retreat_constraints.getArrayDirection(tile);
-      }, "BadDirection");
+      }, /BadDirection/);
 
       var tile = { x: 14, y: 8 };
       assert.throws(function() {
         retreat_constraints.getArrayDirection(tile);
-      }, "BadDirection");
+      }, /BadDirection/);
 
       var tile = { x: 16, y: 6 };
       assert.throws(function() {
         retreat_constraints.getArrayDirection(tile);
-      }, "BadDirection");
+      }, /BadDirection/);
 
       var tile = { x: 16, y: 8 };
       assert.throws(function() {
         retreat_constraints.getArrayDirection(tile);
-      }, "BadDirection");
+      }, /BadDirection/);
 
       var tile = { x: 12, y: 65 };
       assert.throws(function() {
         retreat_constraints.getArrayDirection(tile);
-      }, "BadDirection");
+      }, /BadDirection/);
     });
 
     it('should throw an BadLocation error when given a location that is too far away', function() {
@@ -403,19 +403,19 @@ describe('RetreatConstraints', function() {
 
       assert.throws(function() {
         retreat_constraints.relativeToCardinalDirection({ x: 0, y: 0 });
-      }, 'BadDirection');
+      }, /BadDirection/);
 
       assert.throws(function() {
         retreat_constraints.relativeToCardinalDirection({ x: 0, y: 2 });
-      }, 'BadDirection');
+      }, /BadDirection/);
 
       assert.throws(function() {
         retreat_constraints.relativeToCardinalDirection({ x: 2, y: 0 });
-      }, 'BadDirection');
+      }, /BadDirection/);
 
       assert.throws(function() {
         retreat_constraints.relativeToCardinalDirection({ x: 2, y: 2 });
-      }, 'BadDirection');
+      }, /BadDirection/);
 
     });
 
@@ -426,11 +426,11 @@ describe('RetreatConstraints', function() {
 
       assert.throws(function() {
         retreat_constraints.relativeToCardinalDirection({ x: 5, y: 10 });
-      }, 'BadDirection');
+      }, /BadDirection/);
 
       assert.throws(function() {
         retreat_constraints.relativeToCardinalDirection({ x: 15, y: 7 });
-      }, 'BadDirection');
+      }, /BadDirection/);
 
     });
 

@@ -39,7 +39,7 @@ var Weather = function(climate) {
   };
 
   this.updateWind = function() {
-    var is_wind = this.wind_dir[0] == 0 && this.wind_dir[1] == 0;
+    var is_wind = this.wind_dir[0] != 0 || this.wind_dir[1] != 0;
     if (is_wind) {
       if (Random.random() < this.prob_wind_changes) {
         this.wind_dir = [0, 0]; // reset wind to no wind

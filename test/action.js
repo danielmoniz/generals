@@ -28,7 +28,7 @@ describe('Action', function() {
       var action = 'do_something_impossible';
       assert.throws(function() {
         Action.perform(action);
-      }, 'ActionDoesNotExist');
+      }, /ActionDoesNotExist/);
     });
 
     it('should determine correct function to call based on action name', function() {
@@ -48,7 +48,7 @@ describe('Action', function() {
 
       assert.throws(function() {
         Action.perform(action);
-      }, 'BadActionName');
+      }, /BadActionName/);
 
       var action = 'temporary_test_acTion';
       Action.temporaryTestAction = function() {
@@ -56,7 +56,7 @@ describe('Action', function() {
 
       assert.throws(function() {
         Action.perform(action);
-      }, 'BadActionName');
+      }, /BadActionName/);
     });
 
     it('should send all parameters except action to the action function', function() {

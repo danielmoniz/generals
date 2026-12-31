@@ -64,7 +64,7 @@ var Chat = function(io) {
   this.joinRoom = function(socket, room, make_active, stay_in_room) {
     var old_room = socket.active_room;
     if (!stay_in_room && old_room !== undefined) {
-      if (socket.rooms.length > 1) {
+      if (socket.rooms.size > 1) {
         this.leaveRoom(old_room, socket);
       }
     }
