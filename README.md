@@ -37,6 +37,11 @@ makes the original map creation and shared gameplay seed reproducible.
 These comparisons are developer tests; they intentionally inspect common game
 state, not a fair player-facing agent API.
 
+## Room protocol feasibility
+
+`cd prototype/room && npm ci && npm test` tests a local, separate Durable Object
+prototype (no deployment or Cloudflare account). See the [room proof](prototype/room/README.md).
+
 ## Rescue plan
 
 1. Restore the baseline with Siege disabled; prove hotseat and two-browser startup.

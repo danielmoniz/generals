@@ -44,3 +44,23 @@ from each player's visible friendly units and legal moves):
 
 Current suite: 122 unit tests, including a new Siege-disabled regression.
 The former sync issue is not disproved; expand seeds and targeted cases.
+
+## Durable room proof
+
+Automated Miniflare 4.20260730.0/workerd integration passed, using actual
+SQLite-backed Durable Objects and two independent WebSocket clients. It verifies
+room-scoped identities, strict commands, alternating turns, duplicate/stale
+sequence rejection, opponent filtering, room isolation, and persisted state
+after destroying and recreating the runtime. Hibernation-compatible handlers
+are implemented but hosted inactivity eviction is untested. This is a toy
+protocol, not a migrated game; see [prototype/room](../prototype/room/README.md).
+
+## Next milestone
+
+Expand the seeded browser regression to targeted hidden-enemy, fire propagation,
+and order-dependent action cases. The legacy seeded RNG is deterministic only
+if call order stays identical; the peer relay still trusts each client. Before
+hosting publicly, extract the real simulation from the Crafty event layer,
+with a stable ordered action contract, authoritative state, deterministic RNG,
+and separate player-specific observations. Test those observations against
+fog-of-war and avoid passing shared diagnostic state to player agents.
