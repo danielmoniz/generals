@@ -58,13 +58,24 @@ prototype (no deployment or Cloudflare account). See the [room proof](prototype/
 
 ## Rescue plan
 
-1. Restore the baseline with Siege disabled; prove hotseat and two-browser startup.
-2. Reproduce desynchronization using real seeded tests of no fire, fire spread,
-   action order, movement and a completed match. Repair only reproducible defects.
-3. Prove a separate, validated, authenticated room protocol with persisted state,
-   reconnect and player-specific views before changing the game transport.
-4. Improve game setup and UI, isolate and revisit Siege, and ultimately expose
-   an agent/headless decision interface without hidden opponent information.
+1. **Complete:** runnable baseline, disabled Siege, hotseat and two-browser startup.
+2. **Regression verified:** multiple seeded no-fire/fire games, mixed action
+   order, hidden-contact battles, weather and complete wins. Historical
+   divergence remains open; no speculative rules change.
+3. **Prototype verified:** original renderer-free rules, authenticated authoritative
+   room, ordered replay restoration, and private player-specific views.
+4. **Next:** migrate original graphics/setup to the authoritative protocol;
+   test larger maps and all supported actions, security and lifecycle; privately
+   test hosting before any deployment. Revisit Siege and broader UI afterward.
 
 Do not merge into master or deploy based on the local smoke tests. See
 [rescue evidence](docs/rescue-evidence.md).
+
+## Renderer-free and authoritative play (local prototypes)
+
+- `npm run test:headless` tests the original rules without a renderer; see [headless setup](prototype/headless/README.md).
+- `npm run play:json -- --seed 42` starts a JSONL developer runner; add `--selfplay` for a complete observation-only match.
+- `cd prototype/room && npm ci && npm test` verifies the local authoritative Workers/SQLite match.
+- `npm start` from that room directory starts a loopback-only test server; open `/play` using the temporary role tokens it prints. See [room setup](prototype/room/README.md).
+
+The legacy game and the authoritative diagnostic client remain separate. Neither is ready for public deployment.

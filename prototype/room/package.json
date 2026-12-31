@@ -1,1 +1,15 @@
-{"name":"generals-room-proof","version":"0.0.1","private":true,"type":"module","scripts":{"test":"node --test"},"devDependencies":{"miniflare":"4.20260730.0"}}
+{
+  "name": "generals-room-proof",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "pretest": "node ../headless/build.cjs",
+    "test": "node --test --test-concurrency=1",
+    "prestart": "node ../headless/build.cjs",
+    "start": "node local-match-server.mjs"
+  },
+  "devDependencies": {
+    "miniflare": "4.20260730.0"
+  }
+}

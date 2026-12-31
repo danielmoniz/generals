@@ -7,3 +7,5 @@ resources/*
 node_modules
 gitlog
 *.log
+
+__pycache__/

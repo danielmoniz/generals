@@ -6,7 +6,10 @@
   "scripts": {
     "start": "node index.js",
     "test": "mocha --recursive test",
-    "test:watch": "mocha --watch --recursive test"
+    "test:watch": "mocha --watch --recursive test",
+    "headless:build": "node prototype/headless/build.cjs",
+    "test:headless": "node prototype/headless/build.cjs && node --test prototype/headless/engine.test.mjs",
+    "play:json": "node prototype/headless/build.cjs && node prototype/headless/cli.mjs"
   },
   "dependencies": {
     "express": "4.22.3",

@@ -92,3 +92,41 @@ through stale visibility caches; a browser probe rechecked the natural
 victory, across seven decision turns, 33 commands and 9 hidden-enemy
 observations, with no errors. This is deliberately conservative pending
 round-by-round authoritative knowledge modelling.
+
+Final stress matrix, immutable shared snapshots, relay delay 150–180ms and browser clock offsets ±5 minutes, all six natural victories:
+
+| Seed | No-fire checkpoints / draws | Fire checkpoints / draws |
+|---|---:|---:|
+| 42 | 23 / 14 | 23 / 50 |
+| 7 | 15 / 9 | 19 / 46 |
+| 2026 | 19 / 11 | 23 / 26 |
+
+122 matching half-turn checkpoints and 156 exact RNG draws. Verified actual
+blind-contact battles (seed 42 fire and seed 2026 both cases), rain while fire
+was active (seed 7, nine checkpoints and 18 rain-handler RNG calls), movement,
+capture/pillage/sack and mixed action order. Historical divergence remains open.
+
+## Native rules and authoritative room
+
+The build uses the original vendored Crafty core and game scripts in an isolated
+static ESM closure; only presentation is adapted. No runtime eval or duplicate
+rules. Replay of actual browser action logs deep-equaled 15/17 normalized
+half-turn snapshots including actual supplies, movement queues, action
+history and battle membership; this is not exhaustive serialized-state parity. A simple,
+observation-only headless strategy won seed 42 after 43 accepted actions and
+eight turns in ~4–6s. Three engine tests pass (multi-match isolation, private
+views, validation, natural victory and deterministic replay continuation).
+
+Miniflare/workerd actual Generals room test passed natural victory after 43
+validated actions, two ignitions, 246 hidden-enemy assertions, cross-room and
+invalid command rejection, persistent event log, full runtime reconstruction
+and continued play. Reference match agreed at every returned frame. Two
+independently connected Chromium WebSocket clients likewise finished after 43
+commands and two ignitions, with 46 private inactive frames, browser reconnect
+and 7.3s play time excluding startup. The diagnostic player UI also completed
+that same 43-action match through rendered map/button clicks (~10–15s), including
+reconnect. A changed rules-source hash was rejected with HTTP 409, and the
+original exact rules build subsequently restored the same persisted match. This is proof of the new transport and same rule code, not the
+original rendered UI's full migration. Hosted idle
+hibernation, long/large matches, account/invitation lifecycle, all old options,
+and production auth/security remain unverified. No public infrastructure used.

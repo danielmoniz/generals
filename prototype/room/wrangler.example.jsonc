@@ -1,0 +1,14 @@
+// Example only. Do not deploy before hosted canary authorization and review.
+{
+  "name": "generals-rescue-canary",
+  "main": "generals-worker.mjs",
+  "compatibility_date": "2026-01-01",
+  "durable_objects": {
+    "bindings": [
+      { "name": "GENERALS_ROOMS_DO", "class_name": "GeneralsRoom" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["GeneralsRoom"] }
+  ]
+}
