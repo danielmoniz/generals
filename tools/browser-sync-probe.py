@@ -60,11 +60,17 @@ def wait_http(url):
         except OSError: time.sleep(.2)
     raise RuntimeError("Server didn't start")
 def same(label, a,b):
+    if isinstance(a,list) and isinstance(b,list):
+        if len(a)!=len(b): raise AssertionError(f"{label}: checkpoint counts {len(a)} != {len(b)}")
+        for i,(x,y) in enumerate(zip(a,b)):
+            same(f"{label}, checkpoint {i}", x,y)
+        return
     if a != b:
         details = [key for key in a.keys() if a[key] != b.get(key)] if isinstance(a,dict) else []
         raise AssertionError(f"{label}: mismatch; fields {details}.")
-def run_case(playwright, port, seed, fire_enabled, turns, output):
+def run_case(playwright, port, seed, fire_enabled, turns, output, movement=False):
     mode = 'fire' if fire_enabled else 'no-fire'
+    if movement: mode += '-movement'
     env={**os.environ,'PORT':str(port),'GENERALS_TEST_SEED':str(seed)}
     logfile=output/f'{mode}-server.log'
     with logfile.open('w') as log:
@@ -111,19 +117,50 @@ def run_case(playwright, port, seed, fire_enabled, turns, output):
                     }""")
                     if action is None: raise AssertionError(f'No legal fire action for player {side}; seed {seed}')
                     actions.append(action)
+                if movement:
+                    # Move using only this player's exposed movement choices. Preference
+                    # is generic progress toward the middle; it never sees hidden units.
+                    moves=active.evaluate("""() => {
+                      const ret=[];
+                      for (const u of Units.getFriendlyUnits(Game.player)) {
+                        if (!u.alive) continue;
+                        u.updatePossibleMoves();
+                        const at=u.at();
+                        const candidates=u.possible_moves.map(p=>p.at()).filter(p=>p.x!==at.x||p.y!==at.y);
+                        candidates.sort((a,b)=>Math.abs(a.x-Game.map_grid.width/2)-Math.abs(b.x-Game.map_grid.width/2)
+                          || Math.abs(a.y-Game.map_grid.height/2)-Math.abs(b.y-Game.map_grid.height/2)
+                          || a.x-b.x || a.y-b.y);
+                        const target=candidates[0];
+                        if (!target) continue;
+                        const result=u.prepareMove(target.x,target.y);
+                        if (u.move_target_path_list?.length) ret.push({id:u.id,from:at,to:target,pathLength:u.move_target_path_list.length});
+                      }
+                      return ret;
+                    }""")
+                    actions.append({'turn':turn,'moves':moves})
                 active.locator('#next-turn').click()
                 for page in pages:
-                    page.wait_for_function(f"Game.turn_count==={turn+1}",timeout=12000)
+                    page.wait_for_function(f"Game.turn_count==={turn+1} || Game.player_winner!==undefined",timeout=12000)
                 if errs: raise RuntimeError(f'Page errors {errs}')
                 histories=[page.evaluate("window.__syncProbe.trace") for page in pages]
                 same(f'after turn {turn}', histories[0], histories[1])
+                if any(page.evaluate("Game.player_winner!==undefined") for page in pages): break
             assert not errs, errs
-            assert not fire_enabled or len(actions)==2, actions
+            assert not fire_enabled or sum(a.get('action')=='start_fire' for a in actions)==2, actions
             fuel=[sum(bool(t['fire'] or t['burned']) for row in trace['state']['terrain'] for t in row) for trace in histories[0]]
             assert fire_enabled == bool(max(fuel)), fuel
-            result={'seed':seed,'mode':mode,'turns':turns,'actions':actions,'initial':start[0],'trace':histories[0],'fuelTiles':fuel}
+            end=[page.evaluate("Game.player_winner??null") for page in pages]
+            if movement and end[0] is None:
+                # Exercise the real end flow if the turn cap was reached before victory.
+                pages[1].locator('#surrender').click()
+                for page in pages: page.wait_for_function("Game.player_winner!==undefined")
+                end=[page.evaluate("Game.player_winner??null") for page in pages]
+                assert end==[0,0], end
+                end_reason='surrender at bounded test cap'
+            else: end_reason='natural victory' if end[0] is not None else 'turn cap'
+            result={'end':end,'endReason':end_reason,'seed':seed,'mode':mode,'turns':turns,'actions':actions,'initial':start[0],'trace':histories[0],'fuelTiles':fuel}
             (output/f'{mode}.json').write_text(json.dumps(result,indent=2))
-            print(f'{mode}: {len(histories[0])} matching half-turn checkpoints, {histories[0][-1]["state"]["rng"]["count"]} RNG draws; ignition actions={len(actions)}, affected tiles={max(fuel)}',flush=True)
+            print(f'{mode}: {len(histories[0])} matching half-turn checkpoints, {histories[0][-1]["state"]["rng"]["count"]} RNG draws; ignitions={sum(a.get('action')=='start_fire' for a in actions)}, affected tiles={max(fuel)}, ending={end_reason}',flush=True)
         except Exception:
             (output/f'{mode}-failure.json').write_text(json.dumps({'errors':errs,'checkpoints':histories or [page.evaluate("window.__syncProbe?.trace || []") for page in pages]},indent=2))
             raise
@@ -137,8 +174,9 @@ if __name__=='__main__':
     parser.add_argument('--turns',type=int,default=10)
     parser.add_argument('--output',type=Path,default=Path('/tmp/generals-sync-probe'))
     parser.add_argument('--mode',choices=['both','fire','no-fire'],default='both')
+    parser.add_argument('--movement',action='store_true')
     args=parser.parse_args(); args.output.mkdir(parents=True,exist_ok=True)
     with sync_playwright() as p:
         for fire in [False,True]:
             if args.mode=='fire' and not fire or args.mode=='no-fire' and fire: continue
-            run_case(p,5079,args.seed,fire,args.turns,args.output)
+            run_case(p,5079,args.seed,fire,args.turns,args.output,args.movement)

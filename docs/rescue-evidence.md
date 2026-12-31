@@ -33,3 +33,14 @@ which must not be exposed to automated player agents.
 No deployment, account changes or public hosting. The legacy relay remains
 insecure (unvalidated client actions, replay/turn ordering, reconnect state,
 client visibility) and is not a production multiplayer architecture.
+
+Movement scenarios from seed 42 (two independent browser processes, choices
+from each player's visible friendly units and legal moves):
+
+| Scenario | Half-turn checkpoints matched | RNG draws matched | Ignitions | Max tiles affected | Ending |
+| --- | ---: | ---: | ---: | ---: | --- |
+| No fire + movement | 15 | 10 | 0 | 0 | Natural victory |
+| Fire + movement | 17 | 40 | 2 | 4 | Natural victory |
+
+Current suite: 122 unit tests, including a new Siege-disabled regression.
+The former sync issue is not disproved; expand seeds and targeted cases.
