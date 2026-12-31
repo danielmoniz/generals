@@ -1,0 +1,974 @@
+[
+  {
+    "side": 0,
+    "command": {
+      "kind": "unitAction",
+      "unitId": "side0_number0",
+      "action": "start_fire"
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "move",
+      "unitId": "side0_number0",
+      "target": {
+        "x": 0,
+        "y": 5
+      }
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "unitAction",
+      "unitId": "side0_number1",
+      "action": "start_fire"
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "move",
+      "unitId": "side0_number1",
+      "target": {
+        "x": 5,
+        "y": 9
+      }
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "unitAction",
+      "unitId": "side0_number2",
+      "action": "start_fire"
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "move",
+      "unitId": "side0_number2",
+      "target": {
+        "x": 3,
+        "y": 9
+      }
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "unitAction",
+      "unitId": "side0_number3",
+      "action": "start_fire"
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "move",
+      "unitId": "side0_number3",
+      "target": {
+        "x": 5,
+        "y": 9
+      }
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "endTurn"
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "unitAction",
+      "unitId": "side1_number0",
+      "action": "start_fire"
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "move",
+      "unitId": "side1_number0",
+      "target": {
+        "x": 21,
+        "y": 4
+      }
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "move",
+      "unitId": "side1_number1",
+      "target": {
+        "x": 22,
+        "y": 4
+      }
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "unitAction",
+      "unitId": "side1_number2",
+      "action": "start_fire"
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "move",
+      "unitId": "side1_number2",
+      "target": {
+        "x": 23,
+        "y": 7
+      }
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "unitAction",
+      "unitId": "side1_number3",
+      "action": "start_fire"
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "move",
+      "unitId": "side1_number3",
+      "target": {
+        "x": 21,
+        "y": 6
+      }
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "move",
+      "unitId": "side1_number4",
+      "target": {
+        "x": 24,
+        "y": 7
+      }
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "endTurn"
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "move",
+      "unitId": "side0_number0",
+      "target": {
+        "x": 4,
+        "y": 1
+      }
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "unitAction",
+      "unitId": "side0_number0",
+      "action": "pillage"
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "move",
+      "unitId": "side0_number1",
+      "target": {
+        "x": 8,
+        "y": 4
+      }
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "unitAction",
+      "unitId": "side0_number1",
+      "action": "pillage"
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "move",
+      "unitId": "side0_number2",
+      "target": {
+        "x": 11,
+        "y": 9
+      }
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "move",
+      "unitId": "side0_number3",
+      "target": {
+        "x": 11,
+        "y": 10
+      }
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "endTurn"
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "move",
+      "unitId": "side1_number0",
+      "target": {
+        "x": 17,
+        "y": 2
+      }
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "move",
+      "unitId": "side1_number1",
+      "target": {
+        "x": 24,
+        "y": 7
+      }
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "move",
+      "unitId": "side1_number2",
+      "target": {
+        "x": 24,
+        "y": 7
+      }
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "move",
+      "unitId": "side1_number3",
+      "target": {
+        "x": 18,
+        "y": 8
+      }
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "unitAction",
+      "unitId": "side1_number3",
+      "action": "pillage"
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "move",
+      "unitId": "side1_number4",
+      "target": {
+        "x": 23,
+        "y": 7
+      }
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "endTurn"
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "unitAction",
+      "unitId": "side0_number0",
+      "action": "pillage"
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "move",
+      "unitId": "side0_number0",
+      "target": {
+        "x": 3,
+        "y": 2
+      }
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "move",
+      "unitId": "side0_number1",
+      "target": {
+        "x": 11,
+        "y": 5
+      }
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "unitAction",
+      "unitId": "side0_number2",
+      "action": "pillage"
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "move",
+      "unitId": "side0_number2",
+      "target": {
+        "x": 15,
+        "y": 8
+      }
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "unitAction",
+      "unitId": "side0_number3",
+      "action": "pillage"
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "move",
+      "unitId": "side0_number3",
+      "target": {
+        "x": 13,
+        "y": 11
+      }
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "endTurn"
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "unitAction",
+      "unitId": "side1_number0",
+      "action": "start_fire"
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "move",
+      "unitId": "side1_number0",
+      "target": {
+        "x": 15,
+        "y": 2
+      }
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "move",
+      "unitId": "side1_number1",
+      "target": {
+        "x": 23,
+        "y": 7
+      }
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "move",
+      "unitId": "side1_number2",
+      "target": {
+        "x": 23,
+        "y": 7
+      }
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "move",
+      "unitId": "side1_number3",
+      "target": {
+        "x": 17,
+        "y": 8
+      }
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "move",
+      "unitId": "side1_number4",
+      "target": {
+        "x": 24,
+        "y": 7
+      }
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "endTurn"
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "move",
+      "unitId": "side0_number0",
+      "target": {
+        "x": 5,
+        "y": 8
+      }
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "move",
+      "unitId": "side0_number1",
+      "target": {
+        "x": 17,
+        "y": 8
+      }
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "move",
+      "unitId": "side0_number2",
+      "target": {
+        "x": 17,
+        "y": 8
+      }
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "move",
+      "unitId": "side0_number3",
+      "target": {
+        "x": 17,
+        "y": 8
+      }
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "endTurn"
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "move",
+      "unitId": "side1_number0",
+      "target": {
+        "x": 15,
+        "y": 7
+      }
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "unitAction",
+      "unitId": "side1_number0",
+      "action": "start_fire"
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "move",
+      "unitId": "side1_number1",
+      "target": {
+        "x": 24,
+        "y": 8
+      }
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "move",
+      "unitId": "side1_number2",
+      "target": {
+        "x": 24,
+        "y": 8
+      }
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "move",
+      "unitId": "side1_number4",
+      "target": {
+        "x": 23,
+        "y": 7
+      }
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "endTurn"
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "unitAction",
+      "unitId": "side0_number0",
+      "action": "pillage"
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "move",
+      "unitId": "side0_number0",
+      "target": {
+        "x": 8,
+        "y": 8
+      }
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "move",
+      "unitId": "side0_number1",
+      "target": {
+        "x": 19,
+        "y": 8
+      }
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "move",
+      "unitId": "side0_number2",
+      "target": {
+        "x": 19,
+        "y": 8
+      }
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "move",
+      "unitId": "side0_number3",
+      "target": {
+        "x": 19,
+        "y": 8
+      }
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "endTurn"
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "unitAction",
+      "unitId": "side1_number0",
+      "action": "start_fire"
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "move",
+      "unitId": "side1_number0",
+      "target": {
+        "x": 15,
+        "y": 7
+      }
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "move",
+      "unitId": "side1_number1",
+      "target": {
+        "x": 22,
+        "y": 6
+      }
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "move",
+      "unitId": "side1_number2",
+      "target": {
+        "x": 22,
+        "y": 6
+      }
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "move",
+      "unitId": "side1_number4",
+      "target": {
+        "x": 21,
+        "y": 7
+      }
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "endTurn"
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "move",
+      "unitId": "side0_number0",
+      "target": {
+        "x": 12,
+        "y": 7
+      }
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "unitAction",
+      "unitId": "side0_number0",
+      "action": "start_fire"
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "move",
+      "unitId": "side0_number1",
+      "target": {
+        "x": 15,
+        "y": 7
+      }
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "move",
+      "unitId": "side0_number2",
+      "target": {
+        "x": 15,
+        "y": 7
+      }
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "move",
+      "unitId": "side0_number3",
+      "target": {
+        "x": 15,
+        "y": 7
+      }
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "endTurn"
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "move",
+      "unitId": "side1_number1",
+      "target": {
+        "x": 20,
+        "y": 5
+      }
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "move",
+      "unitId": "side1_number2",
+      "target": {
+        "x": 19,
+        "y": 7
+      }
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "move",
+      "unitId": "side1_number4",
+      "target": {
+        "x": 18,
+        "y": 8
+      }
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "endTurn"
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "unitAction",
+      "unitId": "side0_number0",
+      "action": "pillage"
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "move",
+      "unitId": "side0_number0",
+      "target": {
+        "x": 13,
+        "y": 8
+      }
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "move",
+      "unitId": "side0_number1",
+      "target": {
+        "x": 18,
+        "y": 8
+      }
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "move",
+      "unitId": "side0_number2",
+      "target": {
+        "x": 18,
+        "y": 8
+      }
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "move",
+      "unitId": "side0_number3",
+      "target": {
+        "x": 18,
+        "y": 8
+      }
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "endTurn"
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "unitAction",
+      "unitId": "side1_number1",
+      "action": "pillage"
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "move",
+      "unitId": "side1_number1",
+      "target": {
+        "x": 19,
+        "y": 5
+      }
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "move",
+      "unitId": "side1_number2",
+      "target": {
+        "x": 18,
+        "y": 8
+      }
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "endTurn"
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "move",
+      "unitId": "side0_number0",
+      "target": {
+        "x": 20,
+        "y": 7
+      }
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "endTurn"
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "move",
+      "unitId": "side1_number1",
+      "target": {
+        "x": 20,
+        "y": 7
+      }
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "unitAction",
+      "unitId": "side1_number1",
+      "action": "pillage"
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "endTurn"
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "move",
+      "unitId": "side0_number0",
+      "target": {
+        "x": 19,
+        "y": 6
+      }
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "endTurn"
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "move",
+      "unitId": "side1_number1",
+      "target": {
+        "x": 19,
+        "y": 5
+      }
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "endTurn"
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "move",
+      "unitId": "side0_number0",
+      "target": {
+        "x": 19,
+        "y": 5
+      }
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "unitAction",
+      "unitId": "side0_number0",
+      "action": "start_fire"
+    }
+  },
+  {
+    "side": 0,
+    "command": {
+      "kind": "endTurn"
+    }
+  },
+  {
+    "side": 1,
+    "command": {
+      "kind": "move",
+      "unitId": "side1_number1",
+      "target": {
+        "x": 20,
+        "y": 6
+      }
+    }
+  }
+]

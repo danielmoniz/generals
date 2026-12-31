@@ -3,8 +3,9 @@
     // property injection into the old global Game object.
     if (!overrides || typeof overrides!=='object' || Array.isArray(overrides)) throw new Error('invalid-options');
     if (!runtimeOptions || typeof runtimeOptions!=='object' || Array.isArray(runtimeOptions) ||
-        Object.keys(runtimeOptions).some(k=>k!=='recordTrace') ||
-        (Object.hasOwn(runtimeOptions,'recordTrace')&&typeof runtimeOptions.recordTrace!=='boolean')) throw new Error('invalid-runtime-options');
+        Object.keys(runtimeOptions).some(k=>!['recordTrace','compactTurns'].includes(k)) ||
+        (Object.hasOwn(runtimeOptions,'recordTrace')&&typeof runtimeOptions.recordTrace!=='boolean') ||
+        (Object.hasOwn(runtimeOptions,'compactTurns')&&typeof runtimeOptions.compactTurns!=='boolean')) throw new Error('invalid-runtime-options');
     var settings = {};
     var options = Object.assign({
       map_size:'tiny', factions:['mongols','romans'],
@@ -43,6 +44,8 @@
   const clone = value => JSON.parse(JSON.stringify(value));
   const log = [];
   const trace = [];
+  const completedTurns = [];
+  let compactFailure = false;
   function snapshot(){
     return clone({
       turn:Game.turn_count,side:Game.turn,rng:{seed:Random.seed,count:Random.called},
@@ -77,19 +80,86 @@
     requireSide(side);
     return clone(PlayerAPI.observe(side));
   }
-  function perform(side,command){
-    requireSide(side);
-    const value = clone(command);
-    const result = clone(PlayerAPI.perform(side,value));
-    log.push({side,command:value});
-    if(value.kind==='endTurn' && Game.player_winner===undefined){
-      // Refresh the newly active player's view using the real LOS system
-      // before its legal move calculations, not an invented projection.
+  // A deterministic non-cryptographic corruption/parity check over the
+  // rule snapshot and side-specific knowledge. The original chronological
+  // event log is retained; a failed check rejects the compact replay.
+  function checkpointDigest(){
+    const text=JSON.stringify([
+      snapshot(),PlayerAPI.observe(0,false),PlayerAPI.observe(1,false),
+      Game.spotted,LineOfSight.points_in_sight
+    ]);
+    let h1=2166136261,h2=0x9e3779b9;
+    for(let i=0;i<text.length;i++){
+      const n=text.charCodeAt(i);
+      h1=Math.imul(h1^n,16777619);
+      h2=Math.imul(h2^n,2246822519);
+    }
+    return text.length+':'+(h1>>>0).toString(16)+':'+(h2>>>0).toString(16);
+  }
+  function refreshPerspective(){
+    if(Game.player_winner===undefined){
       Game.player=Game.turn;
       LineOfSight.handleLineOfSight(Game.player);
       Game.updatePossibleUnitMoves();
     }
+  }
+  function perform(side,command){
+    requireSide(side);
+    const value = clone(command);
+    let payload=null;
+    if(runtimeOptions.compactTurns===true&&!compactFailure&&value?.kind==='endTurn'&&
+        Game.turn===side&&Game.player===side&&Game.player_winner===undefined){
+      try{payload=clone(Game.saveOnline());}catch{compactFailure=true;}
+    }
+    const turn = Game.turn_count;
+    const result = clone(PlayerAPI.perform(side,value));
+    log.push({side,command:value});
+    if(value.kind==='endTurn'){
+      refreshPerspective();
+      if(payload){
+        // Optional checkpoint construction must never prevent the already
+        // accepted gameplay action. Keep only a contiguous usable prefix.
+        try{completedTurns.push({side,turn,throughSeq:log.length,payload,digest:checkpointDigest()});}
+        catch{compactFailure=true;}
+      }
+    }
     return result;
   }
-  // Test-only omniscient snapshot. Never attach this object to client output.
-  return {observe,perform,snapshot,trace,log};
+  // Trusted server-generated turn payloads ONLY. Never call this on input
+  // supplied by a player (it contains raw movement paths).
+  function applyCompletedTurn(record, originalActions){
+    requireSide(record.side);
+    if(record.side!==Game.turn||record.side!==Game.player||record.turn!==Game.turn_count||
+      record.throughSeq!==log.length+originalActions.length||
+      !originalActions.length||originalActions.at(-1).command.kind!=='endTurn'||
+      !originalActions.every((e,i)=>e.side===record.side&&
+        (i===originalActions.length-1||['move','planMove','queueMove','clearMove','unitAction'].includes(e.command.kind)))||
+      Game.player_winner!==undefined) throw new Error('invalid-compact-turn');
+    const payload=record.payload;
+    if(!payload||typeof payload!=='object'||Array.isArray(payload)||
+      !payload.moves||typeof payload.moves!=='object'||Array.isArray(payload.moves)||
+      typeof record.digest!=='string') throw new Error('invalid-compact-turn');
+    const actions=originalActions.filter(e=>e.command.kind==='unitAction')
+      .map(e=>({action:e.command.action,unit_id:e.command.unitId}));
+    if(JSON.stringify(payload.actions||[])!==JSON.stringify(actions))throw new Error('invalid-compact-turn');
+    const ownIds=Units.getFriendlyUnits(record.side).map(u=>u.id).sort();
+    if(JSON.stringify(Object.keys(payload.moves).sort())!==JSON.stringify(ownIds))throw new Error('invalid-compact-turn');
+    for(const entry of Object.values(payload.moves)){
+      if(!entry||typeof entry!=='object'||Array.isArray(entry)||
+        Object.keys(entry).some(k=>k!=='move_target_path_list'))throw new Error('invalid-compact-turn');
+      if(entry.move_target_path_list!==undefined){
+        if(!Array.isArray(entry.move_target_path_list)||
+          entry.move_target_path_list.some(p=>!p||!Number.isInteger(p.x)||!Number.isInteger(p.y)||
+            p.x<0||p.y<0||p.x>=Game.map_grid.width||p.y>=Game.map_grid.height))throw new Error('invalid-compact-turn');
+      }
+    }
+    Game.loadOnline(clone(payload));
+    Action.perform('next_turn');
+    refreshPerspective();
+    if(checkpointDigest()!==record.digest)throw new Error('compact-checkpoint-mismatch');
+    log.push(...clone(originalActions));
+    completedTurns.push(clone(record));
+  }
+  // Private internal diagnostics and trusted replay data; do not return this
+  // object or compact payloads to a client.
+  return {observe,perform,snapshot,trace,log,completedTurns,applyCompletedTurn,get compactFailure(){return compactFailure;}};

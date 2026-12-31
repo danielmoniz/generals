@@ -949,51 +949,8 @@ Crafty.c('Unit', {
   },
 
   getStopPoints: function(target, current_location, ignore_sight) {
-    // @TODO Cache stop_points and use same set of points for all paths (for
-    // the same side)
-    if (!target) target = { x: -1, y: -1 };
-    if (current_location === undefined) current_location = this.at();
-
-    var stop_points = [];
-    if (ignore_sight) {
-      var enemy_units = Units.getEnemyUnits(this.side);
-    } else {
-      var enemy_units = Units.getVisibleEnemyUnits(this.side);
-    }
-
-    for (var i in enemy_units) {
-      // add visible enemies as stop points
-      // if enemy is on target, ignore adjacent stop points
-      // otherwise, add enemy adjacent regions as 'stop points'
-      var enemy = enemy_units[i];
-      stop_points.push(enemy.at());
-    }
-
-    if (ignore_sight) {
-      var fires = Query.getNonDestroyed('Fire');
-    } else {
-      var fires = Query.getNonDestroyedFiresInSight(this.side);
-    }
-    for (i in fires) {
-      stop_points.push(fires[i].at());
-    }
-
-    // @TODO Take ignore_sight (out of sight or not) into account.
-    // This will not likely be necessary for now because each siege will be
-    // visible by both sides for the foreseeable future.
-    var sieges = Entity.get('Siege');
-    for (var i in sieges) {
-      var siege = sieges[i];
-      if (siege.sieging_side == this.side) continue;
-      stop_points.push(siege.at());
-      for (var j in siege.affected_tiles) {
-        var tile = siege.affected_tiles[j];
-        stop_points.push(tile.at());
-      }
-    }
-
-    Utility.removeDuplicatePoints(stop_points);
-    return stop_points;
+    // Stop points depend on the side's knowledge, not a particular unit.
+    return Units.getStopPointsForSide(this.side, ignore_sight);
   },
 
   getPartialStopPoints: function(target, current_location, ignore_sight) {

@@ -12,7 +12,7 @@ def move_for(view,unit):
     if not moves:return None
     return min(moves,key=lambda a:(abs(a['target']['x']-view['size']['width']/2),
       abs(a['target']['y']-view['size']['height']/2),a['target']['x'],a['target']['y']))
-def run(seed,port,fire,screenshots=None,dynamic=False,planning=False):
+def run(seed,port,fire,screenshots=None,dynamic=False,planning=False,admin=False):
     env={**os.environ,'PORT':str(port),'GENERALS_TEST_SEED':str(seed),'GENERALS_TEST_FIRE':str(fire).lower()}
     with open(f'/tmp/generals-rendered-{port}.log','w') as log:
         server=subprocess.Popen(['node','prototype/room/local-match-server.mjs'],cwd=ROOT,env=env,stdout=subprocess.PIPE,stderr=log,text=True)
@@ -38,12 +38,19 @@ def run(seed,port,fire,screenshots=None,dynamic=False,planning=False):
                     page.locator('#setup-key').fill(fixture['setupSecret'])
                     page.locator('#map-size').select_option('miniature')
                     page.locator('#faction0').select_option('aztecs');page.locator('#faction1').select_option('carthage')
+                    page.locator('#create-form details summary').click()
+                    page.locator('[data-option="city_based_supply"]').check()
                     page.locator('#create').click()
                     page.locator('#status[data-seq]').wait_for()
                     room=page.locator('#invite-room').inner_text();tokens=[page.locator('#token').input_value(),page.locator('#invite-token').inner_text()]
                     assert tokens[0]!=tokens[1] and room!='local'
                     initial=frame(page)
                     assert initial['view']['factions']==['aztecs','carthage']
+                    assert initial['view']['overlays']['citySupplyEnabled']
+                    page.locator('#overlay-sight').check()
+                    page.locator('#overlay-supply').check()
+                    page.locator('#overlay-units').uncheck();assert page.locator('.unit-sprite').count()==0
+                    page.locator('#overlay-units').check();assert page.locator('.unit-sprite').count()>0
                 def connect(side):
                     page=pages[side];page.goto(url+'/game')
                     page.locator('#room').fill(room);page.locator('#token').fill(tokens[side]);page.locator('#connect').click()
@@ -59,8 +66,11 @@ def run(seed,port,fire,screenshots=None,dynamic=False,planning=False):
                         view=f['view'];assert view['side']==side
                         assert all(u['side']==side for u in view['own'])
                         assert all(u['side']!=side and 'plannedPath' not in u and 'supply' not in u for u in view['enemies'])
+                        o=view['overlays']
+                        assert all(view['terrain'][a['at']['x']][a['at']['y']]['visible'] for a in o['enemyMoves']+o['retreatBlocks'])
+                        assert all(view['terrain'][p['x']][p['y']]['visible'] for p in o['supplyReach'])
                         if view['turn']!=side and view['winner'] is None:
-                            assert not view['actions'] and not view['enemies'];private+=1
+                            assert not view['actions'] and not view['enemies'] and not o['enemyMoves'] and not o['retreatBlocks'] and not o['supplyReach'];private+=1
                     assert not errors,errors
                 def act(side,command,right=False):
                     nonlocal frames,seq
@@ -77,6 +87,27 @@ def run(seed,port,fire,screenshots=None,dynamic=False,planning=False):
                     for page in pages:page.locator(f'#status[data-seq="{seq}"]').wait_for()
                     frames=[page.evaluate('window.generalsFrame') for page in pages];verify()
                 verify();t0=time.monotonic()
+                if admin:
+                    p0,p1=pages
+                    p0.locator('#admin-panel summary').click()
+                    def admin_action(action):
+                        p0.locator('#admin-key').fill(fixture['setupSecret'])
+                        p0.locator('#admin-room').fill(room)
+                        p0.locator('#admin-side').select_option('1')
+                        p0.locator('#'+action).click()
+                        result='delete' if action=='delete-room' else action
+                        p0.locator(f'#admin-result[data-result="{result}"]').wait_for()
+                    original_token=tokens[1];original_frame=frames[1]
+                    admin_action('rotate')
+                    replacement=p0.locator('#invite-token').inner_text();assert replacement!=original_token
+                    p1.locator('#join-form').wait_for();tokens[1]=replacement;frames[1]=connect(1)
+                    assert frames[1]==original_frame
+                    admin_action('revoke');p1.locator('#join-form').wait_for()
+                    admin_action('rotate')
+                    tokens[1]=p0.locator('#invite-token').inner_text();assert tokens[1]!=replacement
+                    frames[1]=connect(1);assert frames[1]==original_frame
+                    verify()
+
                 if planning:
                     # Historical right-click controls, including queued plans and inactive concession.
                     page=pages[0];unit=frames[0]['view']['own'][0];uid=unit['id']
@@ -123,7 +154,10 @@ def run(seed,port,fire,screenshots=None,dynamic=False,planning=False):
                     assert bool(fires)==fire
                 assert private and len(assets)>4,(private,len(assets))
                 if screenshots:pages[0].locator('#game').screenshot(path=screenshots/f'{"dynamic" if dynamic else "fire" if fire else "no-fire"}-end.png')
-                print(json.dumps({'seed':seed,'fire':fire,'dynamicSetup':dynamic,'winner':winners[0],'accepted':seq,'fires':fires,
+                if admin:
+                    admin_action('delete-room')
+                    pages[0].locator('#join-form').wait_for();pages[1].locator('#join-form').wait_for()
+                print(json.dumps({'seed':seed,'fire':fire,'dynamicSetup':dynamic,'adminLifecycle':admin,'winner':winners[0],'accepted':seq,'fires':fires,
                   'privateInactiveFrames':private,'assetsLoaded':len(assets),'seconds':round(time.monotonic()-t0,2),'errors':errors}),flush=True)
                 for b in browsers:b.close()
         finally:
@@ -132,10 +166,10 @@ if __name__=='__main__':
     subprocess.run(['node','prototype/headless/build.cjs'],cwd=ROOT,check=True)
     subprocess.run(['node','prototype/room/build-assets.cjs'],cwd=ROOT,check=True)
     p=argparse.ArgumentParser();p.add_argument('--seed',type=int,default=42);p.add_argument('--port',type=int,default=5085)
-    p.add_argument('--fire',choices=['yes','no','both'],default='both');p.add_argument('--screenshots',type=Path);p.add_argument('--dynamic',action='store_true');p.add_argument('--planning',action='store_true')
+    p.add_argument('--fire',choices=['yes','no','both'],default='both');p.add_argument('--screenshots',type=Path);p.add_argument('--dynamic',action='store_true');p.add_argument('--planning',action='store_true');p.add_argument('--admin',action='store_true')
     a=p.parse_args()
     if a.planning:run(a.seed,a.port,True,a.screenshots,planning=True)
-    elif a.dynamic:run(a.seed,a.port,True,a.screenshots,True)
+    elif a.dynamic or a.admin:run(a.seed,a.port,True,a.screenshots,True,admin=a.admin)
     else:
         for fire in [False,True]:
             if a.fire=='both' or fire==(a.fire=='yes'):run(a.seed,a.port,fire,a.screenshots)

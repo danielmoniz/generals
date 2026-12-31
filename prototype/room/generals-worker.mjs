@@ -1,14 +1,15 @@
 import { DurableObject } from 'cloudflare:workers';
-import { createMatch, restoreMatch, RULES_HASH } from '../headless/generated.mjs';
+import { createMatch, RULES_HASH } from '../headless/generated.mjs';
+import { ensureReplaySchema, replayOptions, loadPersistedRuntime, persistAccepted } from './replay-state.mjs';
 import { playerPage } from './player-page.mjs';
 import { renderedPage, renderedClient, visualAssets } from './visual-assets.mjs';
+import {loadPolicy,clock,originAllowed,mapAllowed,utf8Length,tokenPattern} from './security-policy.mjs';
 
 // Dynamic rooms are a local/private setup prototype. Only the Worker can invoke
 // setup/registry RPCs; those methods are never exposed as public routes.
 const reply=(value,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
 const roomName=request=>new URL(request.url).pathname.match(/^\/room\/([a-zA-Z0-9_-]{1,64})$/)?.[1];
 const dynamicRoomName=room=>typeof room==='string'&&/^r_[a-f0-9]{32}$/.test(room);
-const tokenPattern=/^[a-f0-9]{64}$/;
 const registryName='__generals_lobby_registry__';
 const maxCreateBytes=4096;
 function roomConfig(request,env) {
@@ -47,17 +48,14 @@ function requestToken(request) {
   return token?{token,protocol:protocolToken?'generals.v1':null}:null;
 }
 function fixtureAuth(request,env,credential=requestToken(request)) {
+  if(env.GENERALS_HOSTED==='1')return null;
   const config=roomConfig(request,env);
   if(!config||!credential)return null;
   const side=config.tokens.findIndex(t=>sameToken(t,credential.token));
-  return side===0||side===1?{side,config,protocol:credential.protocol}:null;
+  return side===0||side===1?{side,config,protocol:credential.protocol,fixture:true}:null;
 }
 function registry(env) {
   return env.GENERALS_ROOMS_DO.getByName(registryName);
-}
-function roomLimit(env) {
-  const configured=Number(env.GENERALS_MAX_ROOMS??16);
-  return Number.isInteger(configured)&&configured>=1&&configured<=64?configured:16;
 }
 async function readCreateBody(request) {
   if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get('Content-Type')||''))throw new Error('unsupported-media-type');
@@ -86,103 +84,285 @@ async function readCreateBody(request) {
     typeof value.options!=='object')throw new Error('invalid-request');
   return value.options;
 }
-async function createRoom(request,env) {
-  if(request.method!=='POST')return reply({error:'method'},405);
+function setupAuth(request,env,policy) {
   if(!tokenPattern.test(env.GENERALS_SETUP_SECRET||'')||
-    !sameToken(bearerToken(request),env.GENERALS_SETUP_SECRET))return reply({error:'unauthorized'},401);
+    !sameToken(bearerToken(request),env.GENERALS_SETUP_SECRET))return 'unauthorized';
+  if(policy.setupExpiry!==null&&(!Number.isSafeInteger(policy.setupExpiry)||policy.setupExpiry<=clock(env)))return 'setup-expired';
+  return null;
+}
+async function removeRoom(env,room) {
+  const reg=registry(env);
+  if(!await reg.beginDelete(room))return false;
+  await env.GENERALS_ROOMS_DO.getByName(room).deleteRoom();
+  await reg.finishDelete(room);
+  return true;
+}
+async function cleanupRooms(env,now) {
+  const reg=registry(env);
+  const rooms=await reg.expiredRooms(now);
+  let removed=0,failed=0;
+  for(const room of rooms){
+    try{if(await removeRoom(env,room))removed++}
+    catch{failed++}
+  }
+  return {removed,failed};
+}
+async function createRoom(request,env,policy) {
+  if(request.method!=='POST')return reply({error:'method'},405);
+  const denied=setupAuth(request,env,policy);
+  if(denied)return reply({error:denied},401);
+  const reg=registry(env);
+  if(!await reg.takeRate('create',policy.createRate,clock(env)))return reply({error:'rate-limit'},429);
   let options;
   try{options=await readCreateBody(request)}catch(error){
     const status=error.message==='body-too-large'?413:error.message==='unsupported-media-type'?415:400;
     return reply({error:status===400?'invalid-request':error.message},status);
   }
-  // These two existing locations have complete climate data; the legacy
-  // northern_ontario/idaho entries cannot initialize a real match.
-  if(Object.hasOwn(options,'location')&&!['black_forest','test'].includes(options.location))return reply({error:'invalid-options'},400);
-  const reg=registry(env);
-  const room=await reg.reserveRoom(roomLimit(env));
+  // The existing engine remains the validation authority; the transport
+  // imposes additional bounds to protect private-host resource budgets.
+  if(!mapAllowed(options,policy)||(Object.hasOwn(options,'location')&&!['black_forest','test'].includes(options.location)))return reply({error:'invalid-options'},400);
+  const now=clock(env), expiresAt=now+policy.roomTtl;
+  const pendingUntil=Math.min(expiresAt,now+policy.pendingTtl);
+  await cleanupRooms(env,now);
+  const room=await reg.reserveRoom(policy.roomLimit,now,expiresAt,pendingUntil);
   if(!room)return reply({error:'room-limit'},429);
   try{
     const seed=crypto.getRandomValues(new Uint32Array(1))[0];
     const tokens=[randomHex(32),randomHex(32)];
     const hashes=await Promise.all(tokens.map(tokenHash));
-    const initialized=await env.GENERALS_ROOMS_DO.getByName(room).initializeRoom(seed,options,hashes);
+    const initialized=await env.GENERALS_ROOMS_DO.getByName(room).initializeRoom(seed,options,hashes,room,expiresAt,pendingUntil);
     if(!initialized.ok){
-      await reg.cancelPendingRoom(room);
+      await removeRoom(env,room);
       return reply({error:initialized.error},initialized.error==='invalid-options'?400:422);
     }
-    await reg.activateRoom(room);
+    if(!await reg.activateRoom(room,clock(env))){
+      await removeRoom(env,room);
+      return reply({error:'room-unavailable'},503);
+    }
     // Only the authorized creator receives raw invitation tokens, once.
     return reply({room,tokens},201);
   }catch{
-    await reg.cancelPendingRoom(room).catch(()=>{});
+    await removeRoom(env,room).catch(()=>{});
     return reply({error:'room-unavailable'},503);
   }
+}
+async function adminRoom(request,env,policy,pathname) {
+  const cleanup=pathname==='/rooms/cleanup';
+  const remove=pathname.match(/^\/rooms\/(r_[a-f0-9]{32})$/);
+  const role=pathname.match(/^\/rooms\/(r_[a-f0-9]{32})\/roles\/([01])\/(rotate|revoke)$/);
+  if(!cleanup&&!remove&&!role)return reply({error:'not-found'},404);
+  if(request.method!==(remove?'DELETE':'POST'))return reply({error:'method'},405);
+  const denied=setupAuth(request,env,policy);
+  if(denied)return reply({error:denied},401);
+  const reg=registry(env),now=clock(env);
+  if(!await reg.takeRate('admin',policy.adminRate,now))return reply({error:'rate-limit'},429);
+  if(cleanup)return reply(await cleanupRooms(env,now));
+  const room=(remove||role)[1];
+  if(remove)return await removeRoom(env,room)?reply({room,deleted:true}):reply({error:'not-found'},404);
+  if(!await reg.roomExists(room,now))return reply({error:'not-found'},404);
+  const side=Number(role[2]),stub=env.GENERALS_ROOMS_DO.getByName(room);
+  if(role[3]==='revoke'){
+    const result=await stub.revokeRole(side);
+    return result?reply({room,side,revoked:true}):reply({error:'not-found'},404);
+  }
+  const token=randomHex(32);
+  const expiresAt=await stub.rotateRole(side,await tokenHash(token));
+  return expiresAt===null?reply({error:'not-found'},404):reply({room,side,token,expiresAt});
 }
 export class GeneralsRoom extends DurableObject {
   constructor(ctx,env) {
     super(ctx,env);
+    this.policy=loadPolicy(env);
     this.sql=ctx.storage.sql;
-    this.sql.exec('CREATE TABLE IF NOT EXISTS metadata (id INTEGER PRIMARY KEY, seed INTEGER NOT NULL, options TEXT NOT NULL, rules_hash TEXT NOT NULL)');
+    this.sql.exec('CREATE TABLE IF NOT EXISTS metadata (id INTEGER PRIMARY KEY, seed INTEGER NOT NULL, options TEXT NOT NULL, rules_hash TEXT NOT NULL, room_name TEXT, expires_at INTEGER NOT NULL DEFAULT 0)');
     this.sql.exec('CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY, side INTEGER NOT NULL, command TEXT NOT NULL)');
-    this.sql.exec('CREATE TABLE IF NOT EXISTS members (side INTEGER PRIMARY KEY CHECK(side IN (0,1)), token_hash TEXT NOT NULL UNIQUE)');
-    this.sql.exec('CREATE TABLE IF NOT EXISTS room_registry (room TEXT PRIMARY KEY, active INTEGER NOT NULL DEFAULT 0)');
+    ensureReplaySchema(this.sql);
+    this.sql.exec('CREATE TABLE IF NOT EXISTS members (side INTEGER PRIMARY KEY CHECK(side IN (0,1)), token_hash TEXT NOT NULL UNIQUE, expires_at INTEGER NOT NULL DEFAULT 0, generation INTEGER NOT NULL DEFAULT 0, revoked INTEGER NOT NULL DEFAULT 0)');
+    this.sql.exec('CREATE TABLE IF NOT EXISTS room_registry (room TEXT PRIMARY KEY, active INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL DEFAULT 0, expires_at INTEGER NOT NULL DEFAULT 0, pending_until INTEGER NOT NULL DEFAULT 0)');
+    this.sql.exec('CREATE TABLE IF NOT EXISTS room_tombstone (id INTEGER PRIMARY KEY CHECK(id=1))');
+    this.sql.exec('CREATE TABLE IF NOT EXISTS rate_limit (bucket TEXT PRIMARY KEY, window_start INTEGER NOT NULL, count INTEGER NOT NULL)');
+    // Old local-only memberships have no expiry and fail closed. Existing
+    // fixtures still load their original seed/options and are not dynamic.
+    for(const [table,column,definition] of [
+      ['metadata','room_name','TEXT'],['metadata','expires_at','INTEGER NOT NULL DEFAULT 0'],
+      ['members','expires_at','INTEGER NOT NULL DEFAULT 0'],['members','generation','INTEGER NOT NULL DEFAULT 0'],['members','revoked','INTEGER NOT NULL DEFAULT 0'],
+      ['room_registry','created_at','INTEGER NOT NULL DEFAULT 0'],['room_registry','expires_at','INTEGER NOT NULL DEFAULT 0'],['room_registry','pending_until','INTEGER NOT NULL DEFAULT 0']
+    ]){
+      if(!this.sql.exec('PRAGMA table_info('+table+')').toArray().some(c=>c.name===column))
+        this.sql.exec('ALTER TABLE '+table+' ADD COLUMN '+column+' '+definition);
+    }
   }
-  reserveRoom(cap) {
+  now(){return this.testNow??clock(this.env)}
+  // Internal RPC for Miniflare only. No HTTP route; hosted mode cannot set it.
+  setLocalTestClock(now){
+    if(this.policy.hosted||this.env.GENERALS_TEST_NOW_MS===undefined||!Number.isSafeInteger(now)||now<this.now())throw Error('test-clock-disabled');
+    this.testNow=now;
+    this.closeUnauthorizedSockets();
+  }
+  async runLocalExpiryAlarmForTest(){
+    if(this.policy.hosted||this.env.GENERALS_TEST_NOW_MS===undefined)throw Error('test-clock-disabled');
+    await this.alarm();
+  }
+  takeRate(bucket,limit,now) {
+    // Fixed windows persisted across hibernation/restart. No await between
+    // checking the bucket and incrementing it; a clock rollback cannot refill.
+    const previous=this.sql.exec('SELECT window_start,count FROM rate_limit WHERE bucket=?',bucket).toArray()[0];
+    if(!previous||now>=previous.window_start+60_000){
+      this.sql.exec('INSERT INTO rate_limit VALUES (?, ?, 1) ON CONFLICT(bucket) DO UPDATE SET window_start=excluded.window_start,count=1',bucket,now);
+      return true;
+    }
+    if(previous.count>=limit)return false;
+    this.sql.exec('UPDATE rate_limit SET count=count+1 WHERE bucket=?',bucket);
+    return true;
+  }
+  reserveRoom(cap,now,expiresAt,pendingUntil) {
     const count=this.sql.exec('SELECT COUNT(*) AS count FROM room_registry').one().count;
     if(count>=cap)return null;
-    // No await between the quota check and reserving the new slot.
     const room='r_'+randomHex(16);
-    this.sql.exec('INSERT INTO room_registry(room) VALUES (?)',room);
+    this.sql.exec('INSERT INTO room_registry(room,created_at,expires_at,pending_until) VALUES (?, ?, ?, ?)',room,now,expiresAt,pendingUntil);
     return room;
   }
-  activateRoom(room) {
-    this.sql.exec('UPDATE room_registry SET active=1 WHERE room=?',room);
+  activateRoom(room,now) {
+    this.sql.exec('UPDATE room_registry SET active=1 WHERE room=? AND active=0 AND expires_at>? AND pending_until>?',room,now,now);
+    return this.roomExists(room,now);
   }
-  cancelPendingRoom(room) {
-    this.sql.exec('DELETE FROM room_registry WHERE room=? AND active=0',room);
+  expiredRooms(now) {
+    return this.sql.exec('SELECT room FROM room_registry WHERE active=2 OR expires_at<=? OR (active=0 AND pending_until<=?)',now,now).toArray().map(row=>row.room);
   }
-  roomExists(room) {
-    return this.sql.exec('SELECT room FROM room_registry WHERE room=? AND active=1',room).toArray().length===1;
+  beginDelete(room) {
+    if(!this.sql.exec('SELECT room FROM room_registry WHERE room=?',room).toArray().length)return false;
+    this.sql.exec('UPDATE room_registry SET active=2 WHERE room=?',room);
+    return true;
   }
-  initializeRoom(seed,options,hashes) {
-    if(this.sql.exec('SELECT id FROM metadata').toArray().length)return {ok:false,error:'room-unavailable'};
-    if(!Array.isArray(hashes)||hashes.length!==2||hashes[0]===hashes[1]||
+  finishDelete(room) {
+    this.sql.exec('DELETE FROM room_registry WHERE room=? AND active=2',room);
+  }
+  roomExists(room,now) {
+    return this.sql.exec('SELECT room FROM room_registry WHERE room=? AND active=1 AND expires_at>?',room,now).toArray().length===1;
+  }
+  roomMetadata(){
+    return this.sql.exec('SELECT room_name,expires_at FROM metadata WHERE id=1').toArray()[0];
+  }
+  dynamicActive(){
+    const meta=this.roomMetadata();
+    return meta&&dynamicRoomName(meta.room_name)&&meta.expires_at>this.now();
+  }
+  async initializeRoom(seed,options,hashes,room,expiresAt,pendingUntil) {
+    if(this.sql.exec('SELECT id FROM metadata').toArray().length||this.sql.exec('SELECT id FROM room_tombstone').toArray().length)return {ok:false,error:'room-unavailable'};
+    if(!dynamicRoomName(room)||expiresAt<=this.now()||pendingUntil<=this.now()||
+      !Array.isArray(hashes)||hashes.length!==2||hashes[0]===hashes[1]||
       !hashes.every(h=>tokenPattern.test(h)))return {ok:false,error:'room-unavailable'};
     let runtime;
     try{
       // Original shared engine validates all game options and creates the match.
-      runtime=createMatch(seed,options,{recordTrace:false});
+      runtime=createMatch(seed,options,replayOptions(this.env));
+      for(const side of [0,1])this.serializeFrame({type:'state',seq:0,view:runtime.observe(side)});
     }catch(error){
       const invalid=/^(invalid-options$|invalid-option:|invalid-map-size$|invalid-factions$|invalid-location$|unsupported-option:|siege-disabled$|render_possible_moves-required$)/.test(error.message);
-      return {ok:false,error:invalid?'invalid-options':'room-unavailable'};
+      return {ok:false,error:invalid?'invalid-options':error.message==='frame-limit'?'frame-limit':'room-unavailable'};
     }
+    if(pendingUntil<=this.now())return {ok:false,error:'room-unavailable'};
+    const capabilityExpires=Math.min(expiresAt,this.now()+this.policy.capabilityTtl);
     this.ctx.storage.transactionSync(()=>{
-      this.sql.exec('INSERT INTO metadata VALUES (1, ?, ?, ?)',seed,JSON.stringify(options),RULES_HASH);
-      this.sql.exec('INSERT INTO members(side,token_hash) VALUES (0, ?), (1, ?)',hashes[0],hashes[1]);
+      this.sql.exec('INSERT INTO metadata(id,seed,options,rules_hash,room_name,expires_at) VALUES (1, ?, ?, ?, ?, ?)',seed,JSON.stringify(options),RULES_HASH,room,expiresAt);
+      this.sql.exec('INSERT INTO members(side,token_hash,expires_at) VALUES (0, ?, ?), (1, ?, ?)',hashes[0],capabilityExpires,hashes[1],capabilityExpires);
     });
     this.cached={runtime,seq:0,views:new Map()};
+    await this.scheduleExpiry();
     return {ok:true};
+  }
+  async rotateRole(side,hash){
+    if(![0,1].includes(side)||!tokenPattern.test(hash)||!this.dynamicActive())return null;
+    const expiresAt=Math.min(this.roomMetadata().expires_at,this.now()+this.policy.capabilityTtl);
+    this.sql.exec('UPDATE members SET token_hash=?,expires_at=?,generation=generation+1,revoked=0 WHERE side=?',hash,expiresAt,side);
+    this.closeUnauthorizedSockets();
+    await this.scheduleExpiry();
+    return expiresAt;
+  }
+  async revokeRole(side){
+    if(![0,1].includes(side)||!this.dynamicActive())return false;
+    this.sql.exec('UPDATE members SET generation=generation+1,revoked=1 WHERE side=?',side);
+    this.closeUnauthorizedSockets();
+    await this.scheduleExpiry();
+    return true;
+  }
+  async deleteRoom(){
+    // Tombstone prevents late initialize calls from resurrecting a reservation
+    // that expired or was deleted while creation was in flight.
+    this.ctx.storage.transactionSync(()=>{
+      this.sql.exec('INSERT OR IGNORE INTO room_tombstone VALUES (1)');
+      for(const table of ['events','members','metadata','rate_limit'])this.sql.exec('DELETE FROM '+table);
+      // Derived checkpoint storage exists only after the replay optimization
+      // is integrated; delete it too without removing the resurrection guard.
+      if(this.sql.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='turn_checkpoints'").toArray().length)
+        this.sql.exec('DELETE FROM turn_checkpoints');
+    });
+    this.cached=null;
+    for(const peer of this.ctx.getWebSockets())this.closeSocket(peer,'room-expired-or-deleted');
+    await this.ctx.storage.deleteAlarm();
+  }
+  closeSocket(ws,reason){
+    // Explicit terminal protocol error supports clients even if an
+    // intermediary fails to deliver the WebSocket Close handshake.
+    try{if(ws.readyState===1)ws.send(JSON.stringify({type:'error',error:reason}))}catch{}
+    try{ws.close(1008,reason)}catch{}
+  }
+  attachmentAllowed(attachment){
+    if(!attachment||![0,1].includes(attachment.side))return false;
+    if(attachment.fixture)return !this.policy.hosted;
+    if(!this.dynamicActive())return false;
+    const member=this.sql.exec('SELECT generation,expires_at,revoked FROM members WHERE side=?',attachment.side).toArray()[0];
+    return !!member&&!member.revoked&&member.expires_at>this.now()&&member.generation===attachment.generation;
+  }
+  socketDeniedReason(attachment){
+    return attachment&&!attachment.fixture&&!this.dynamicActive()?'room-expired-or-deleted':'credential-expired-or-revoked';
+  }
+  closeUnauthorizedSockets(){
+    for(const peer of this.ctx.getWebSockets()){
+      const attachment=peer.deserializeAttachment();
+      if(!this.attachmentAllowed(attachment))this.closeSocket(peer,this.socketDeniedReason(attachment));
+    }
+  }
+  async scheduleExpiry(){
+    // A local frozen clock is only a test harness, not a real alarm timeline.
+    if(!this.policy.hosted&&this.env.GENERALS_TEST_NOW_MS!==undefined)return;
+    const meta=this.roomMetadata();
+    if(!meta||!dynamicRoomName(meta.room_name))return;
+    const now=this.now();
+    this.closeUnauthorizedSockets();
+    if(meta.expires_at<=now){await this.ctx.storage.setAlarm(now+1);return;}
+    const next=[meta.expires_at,...this.sql.exec('SELECT expires_at FROM members WHERE revoked=0 AND expires_at>?',now).toArray().map(row=>row.expires_at)]
+      .filter(value=>value>now).sort((a,b)=>a-b)[0];
+    if(next!==undefined)await this.ctx.storage.setAlarm(next);
+  }
+  async alarm(){
+    this.closeUnauthorizedSockets();
+    const meta=this.roomMetadata();
+    if(meta&&dynamicRoomName(meta.room_name)&&meta.expires_at<=this.now()){
+      const reg=registry(this.env);
+      await reg.beginDelete(meta.room_name);
+      await this.deleteRoom();
+      await reg.finishDelete(meta.room_name);
+    }else await this.scheduleExpiry();
   }
   async authenticate(request) {
     const credential=requestToken(request);
     if(!credential)return null;
-    // Fixtures are deliberately separate from created rooms.
+    // Fixtures are deliberately separate from created rooms and never hosted.
     if(roomConfig(request,this.env))return fixtureAuth(request,this.env,credential);
     if(!dynamicRoomName(roomName(request)))return null;
     const hash=await tokenHash(credential.token);
-    const members=this.sql.exec('SELECT side,token_hash FROM members').toArray();
-    const member=members.find(m=>sameToken(m.token_hash,hash));
-    return member?{side:member.side,protocol:credential.protocol}:null;
+    if(!this.dynamicActive())return null;
+    const members=this.sql.exec('SELECT side,token_hash,expires_at,revoked,generation FROM members').toArray();
+    const member=members.find(m=>sameToken(m.token_hash,hash)&&!m.revoked&&m.expires_at>this.now());
+    return member?{side:member.side,generation:member.generation,protocol:credential.protocol}:null;
   }
   match(config) {
     if(this.cached) return this.cached;
-    if(config) this.sql.exec('INSERT OR IGNORE INTO metadata VALUES (1, ?, ?, ?)',config.seed,JSON.stringify(config.options||{}),RULES_HASH);
+    if(config) this.sql.exec('INSERT OR IGNORE INTO metadata(id,seed,options,rules_hash) VALUES (1, ?, ?, ?)',config.seed,JSON.stringify(config.options||{}),RULES_HASH);
     const {seed,options,rules_hash}=this.sql.exec('SELECT seed,options,rules_hash FROM metadata WHERE id=1').one();
     if(rules_hash!==RULES_HASH)throw new Error('rules-version-mismatch');
-    const events=this.sql.exec('SELECT seq,side,command FROM events ORDER BY seq').toArray();
-    const log=events.map(e=>({side:e.side,command:JSON.parse(e.command)}));
-    const runtime=log.length?restoreMatch(seed,JSON.parse(options),log,{recordTrace:false}):createMatch(seed,JSON.parse(options),{recordTrace:false});
-    this.cached={runtime,seq:events.length?events.at(-1).seq:0,views:new Map()};
+    this.cached=loadPersistedRuntime(this.ctx,this.sql,this.env,seed,JSON.parse(options));
     return this.cached;
   }
   frame(side) {
@@ -190,23 +370,40 @@ export class GeneralsRoom extends DurableObject {
     if(!views.has(side))views.set(side,runtime.observe(side));
     return {type:'state',seq,view:views.get(side)};
   }
+  serializeFrame(frame){
+    const text=JSON.stringify(frame);
+    if(utf8Length(text)>this.policy.frameLimit)throw Error('frame-limit');
+    return text;
+  }
   async fetch(request) {
+    if(!originAllowed(request,this.policy))return reply({error:'origin-denied'},403);
     const auth=await this.authenticate(request);
-    if(!auth) return reply({error:'unauthorized'},401);
+    if(!auth||!this.attachmentAllowed(auth)) return reply({error:'unauthorized'},401);
     if(request.method!=='GET') return reply({error:'method'},405);
-    try{this.match(auth.config)}catch(error){return reply({error:error.message==='rules-version-mismatch'?'rules-version-mismatch':'room-unavailable'},409)}
-    if(request.headers.get('Upgrade')?.toLowerCase()!=='websocket') return reply(this.frame(auth.side));
+    let frame;
+    try{
+      this.match(auth.config);
+      frame=this.serializeFrame(this.frame(auth.side));
+    }catch(error){return reply({error:['rules-version-mismatch','frame-limit'].includes(error.message)?error.message:'room-unavailable'},409)}
+    if(request.headers.get('Upgrade')?.toLowerCase()!=='websocket')
+      return new Response(frame,{headers:{'Content-Type':'application/json','Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
+    this.closeUnauthorizedSockets();
+    const existing=this.ctx.getWebSockets().filter(peer=>peer.readyState===1&&peer.deserializeAttachment()?.side===auth.side&&this.attachmentAllowed(peer.deserializeAttachment())).length;
+    if(existing>=this.policy.socketsPerRole)return reply({error:'connection-limit'},429);
     const [client,server]=Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server);
-    server.serializeAttachment({side:auth.side});
-    server.send(JSON.stringify(this.frame(auth.side)));
+    server.serializeAttachment({side:auth.side,fixture:!!auth.fixture,generation:auth.generation??0});
+    server.send(frame);
     const headers=auth.protocol?{'Sec-WebSocket-Protocol':auth.protocol}:{};
     return new Response(null,{status:101,webSocket:client,headers});
   }
   webSocketMessage(ws,message) {
-    const {side}=ws.deserializeAttachment();
+    const attachment=ws.deserializeAttachment();
+    if(!this.attachmentAllowed(attachment)){this.closeSocket(ws,this.socketDeniedReason(attachment));return;}
+    const {side}=attachment;
     const reject=error=>ws.send(JSON.stringify({type:'error',error}));
-    if(typeof message!=='string'||message.length>4096) return reject('malformed');
+    if(!this.takeRate('action-'+side,attachment.fixture?1000:this.policy.actionRate,this.now()))return reject('rate-limit');
+    if(typeof message!=='string'||message.length>4096||utf8Length(message)>4096) return reject('malformed');
     let input;
     try{input=JSON.parse(message)}catch{return reject('malformed')}
     if(!input||Array.isArray(input)||typeof input!=='object'||
@@ -216,29 +413,39 @@ export class GeneralsRoom extends DurableObject {
     try{
       match=this.match();
       if(input.seq!==match.seq)return reject('stale-seq');
-      if(match.seq>=500)return reject('prototype-event-limit');
+      if(match.seq>=this.policy.eventLimit)return reject('prototype-event-limit');
       // Only actual existing game rules and player's exposed legal actions are accepted.
       match.runtime.perform(side,input.command);
       const seq=match.seq+1;
-      // No await between decision, persistence and broadcast.
-      this.sql.exec('INSERT INTO events VALUES (?, ?, ?)',seq,side,JSON.stringify(input.command));
       match.seq=seq;
       match.views.clear();
+      // Reject an oversized outcome before persistence; replay restores the
+      // prior state if the speculative rules mutation cannot be committed.
+      for(const role of [0,1])this.serializeFrame(this.frame(role));
+      // No await between decision, persistence and broadcast.
+      persistAccepted(this.ctx,this.sql,this.env,match,side,input.command);
     }catch(error){
       // Discard the speculative in-memory runtime on failure. Persisted event
       // history is authoritative and is replayed on the next request.
       this.cached=null;
-      const safe=['wrong-turn','game-over','invalid-action','invalid-side'];
+      const safe=['wrong-turn','game-over','invalid-action','invalid-side','frame-limit'];
       return reject(safe.includes(error.message)?error.message:'action-failed');
     }
     for(const peer of this.ctx.getWebSockets()){
-      try{peer.send(JSON.stringify(this.frame(peer.deserializeAttachment().side)))}catch{}
+      const permission=peer.deserializeAttachment();
+      if(!this.attachmentAllowed(permission)){this.closeSocket(peer,this.socketDeniedReason(permission));continue;}
+      try{peer.send(this.serializeFrame(this.frame(permission.side)))}catch{}
     }
   }
-  webSocketClose(ws,code,reason){ws.close(code,reason)}
+  webSocketClose(ws,code,reason){
+    try{if(code===1006)ws.close();else ws.close(code,reason)}catch{}
+  }
 }
 export default {
   async fetch(request,env) {
+    let policy;
+    try{policy=loadPolicy(env)}catch{return reply({error:'policy-invalid'},503)}
+    if(!originAllowed(request,policy))return reply({error:'origin-denied'},403);
     if(new URL(request.url).pathname==='/health') return reply({status:'ok'});
     const pathname=new URL(request.url).pathname;
     if(pathname==='/game') return new Response(renderedPage,{headers:{
@@ -251,19 +458,25 @@ export default {
       if(!Object.hasOwn(visualAssets,key))return reply({error:'not-found'},404);
       return new Response(Uint8Array.from(atob(visualAssets[key]),c=>c.charCodeAt(0)),{headers:{'Content-Type':'image/png','Cache-Control':'public,max-age=3600'}});
     }
-    if(pathname==='/play') return new Response(playerPage,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
-    if(new URL(request.url).pathname==='/rooms')return createRoom(request,env);
-    const room=roomName(request);
-    if(!room)return reply({error:'not-found'},404);
-    const credential=requestToken(request);
-    if(!credential)return reply({error:'unauthorized'},401);
-    if(roomConfig(request,env)){
-      if(!fixtureAuth(request,env,credential))return reply({error:'unauthorized'},401);
-    }else{
-      // Unknown room IDs do not instantiate arbitrary room Durable Objects.
-      // An active registry slot is the only route to a dynamically created room.
-      if(!dynamicRoomName(room)||!await registry(env).roomExists(room))return reply({error:'unauthorized'},401);
-    }
-    return env.GENERALS_ROOMS_DO.getByName(room).fetch(request);
+    if(pathname==='/play'&&!policy.hosted) return new Response(playerPage,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
+    try{
+      // Capability secrets are never accepted from URL parameters, even if
+      // the request also presents an otherwise valid credential.
+      if(new URL(request.url).search)return reply({error:'unauthorized'},401);
+      if(pathname==='/rooms')return await createRoom(request,env,policy);
+      if(pathname.startsWith('/rooms/'))return await adminRoom(request,env,policy,pathname);
+      const room=roomName(request);
+      if(!room)return reply({error:'not-found'},404);
+      const credential=requestToken(request);
+      if(!credential)return reply({error:'unauthorized'},401);
+      if(roomConfig(request,env)){
+        if(!fixtureAuth(request,env,credential))return reply({error:'unauthorized'},401);
+      }else{
+        // Unknown room IDs do not instantiate arbitrary room Durable Objects.
+        // An active registry slot is the only route to a dynamically created room.
+        if(!dynamicRoomName(room)||!await registry(env).roomExists(room,clock(env)))return reply({error:'unauthorized'},401);
+      }
+      return await env.GENERALS_ROOMS_DO.getByName(room).fetch(request);
+    }catch{return reply({error:'room-unavailable'},503)}
   }
 };

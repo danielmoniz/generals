@@ -122,7 +122,7 @@ test('authoritative real match: two independent clients, fog, validation, restar
     try {
       const variantRoom=join(variant,'prototype','room'),variantHeadless=join(variant,'prototype','headless');
       await mkdir(variantRoom,{recursive:true});await mkdir(variantHeadless,{recursive:true});
-      for(const name of ['generals-worker.mjs','player-page.mjs','visual-assets.mjs'])await copyFile(join(path,name),join(variantRoom,name));
+      for(const name of ['generals-worker.mjs','player-page.mjs','visual-assets.mjs','security-policy.mjs','replay-state.mjs'])await copyFile(join(path,name),join(variantRoom,name));
       const generated=await readFile(resolve(path,'../headless/generated.mjs'),'utf8');
       const changed=generated.replace(/export const RULES_HASH="[a-f0-9]+";/,'export const RULES_HASH="changed-rules-build";');
       assert.notEqual(changed,generated);

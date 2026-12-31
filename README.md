@@ -20,8 +20,7 @@ server prints a room named `local` and two temporary player tokens; enter a
 different one in each browser. Alternatively, use the printed setup key to
 create a private room with chosen factions, map and options, then share its
 second player token privately. Select units and inspect terrain with left
-click; right click to plan, Shift+right click to queue; or use the Move here
-buttons (touch-friendly). End Turn sends server-validated orders. Rejoin with
+click; right click to plan, Shift+right click to queue; or select Choose destination and tap the tile, then Move here. End Turn sends server-validated orders. Rejoin with
 the same room/token to resume.
 
 The original sprites and familiar controls now use the authoritative private
@@ -73,15 +72,16 @@ incomplete factions remain disabled.
 
 ## Rescue status
 
-- Runnable original game and **122 legacy tests**.
+- Runnable original game and **125 legacy tests**.
 - Seeded fire/no-fire, actual blind-contact battles, weather, delayed relays
   and complete matches tested; historical desynchronization is not reproduced.
 - Original renderer-free rules, exact replay, player-specific JSON and private
   authoritative WebSocket/SQLite rooms tested.
 - Original sprite-based browser UI, setup/invitations, planning/queue/clear,
   turn flow, reconnect, and natural victory tested.
-- Next: broader larger-map/option/long-match parity, room lifecycle and abuse
-  safeguards, bounded hosted private canary. Revisit remaining visual overlays
-  and Siege only after the base is reliable.
+- Private room credential rotation/revocation/expiry, lifecycle quotas, exact
+  compact replay with fallback, and visible-only original art overlays.
+- Next: approved private hosted canary on tiny maps, actual edge access and
+  idle hibernation verification. Siege and broader polish remain separate.
 
 [Technical evidence](docs/rescue-evidence.md)

@@ -8,6 +8,7 @@ const assets=[
   'assets/flags.png','assets/fire.png','assets/Combat2.png','assets/player_indicators.png',
   'assets/colour_bar-blue.png','assets/colour_bar-white.png','assets/supply_route.png',
   'assets_test/road_textured02.png','assets_test/movement_path.png','assets_test/movement_arrows_32.png',
+  'assets_test/box_surround_32.png','assets_test/box_surround_teal.png','assets/retreat_constraints_32.png',
   ...fs.readdirSync(path.join(root,'assets/unit_sprites')).filter(n=>n.endsWith('.png')).sort().map(n=>'assets/unit_sprites/'+n)
 ];
 const data=Object.fromEntries(assets.map(name=>[name,fs.readFileSync(path.join(root,name)).toString('base64')]));

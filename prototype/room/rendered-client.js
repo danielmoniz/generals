@@ -8,7 +8,22 @@ const roads={
   spr_road_bottom_left:[5,0],spr_road_no_top:[0,1],spr_road_no_right:[1,1],
   spr_road_no_bottom:[2,1],spr_road_no_left:[3,1],spr_road_all:[0,2]
 };
-let ws=null,frame=null,selected=null,inspected=null,pending=false,connected=false;
+let ws=null,frame=null,selected=null,inspected=null,pending=false,connected=false,planningMode=false;
+const messages={
+  'unauthorized':'The room or credential is invalid or expired.',
+  'setup-expired':'The setup key has expired. Request a replacement from the host.',
+  'credential-expired-or-revoked':'This player token has expired or been revoked. Ask the host for a replacement.',
+  'room-expired-or-deleted':'This room has expired or been deleted.',
+  'room-deleted':'This room has been deleted.',
+  'room-limit':'The host has reached its room limit. Clean expired rooms or try later.',
+  'rate-limit':'Too many requests. Wait a little before trying again.',
+  'prototype-event-limit':'This prototype match reached its event limit.',
+  'frame-limit':'The resulting state exceeds the configured match limit.',
+  'invalid-action':'That order is unavailable. Choose a current legal action.',
+  'wrong-turn':'Wait for your turn.',
+  'stale-seq':'The match changed. Use the latest displayed state.'
+};
+const messageFor=code=>messages[code]||String(code||'Request failed');
 function el(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e}
 function art(parent,path,cols=1,rows=1,x=0,y=0,z=0){
   const node=el('span',undefined,'tile-art');
@@ -40,7 +55,7 @@ function send(command){
   if(!frame||pending||!connected||ws?.readyState!==1)return;
   pending=true;$('error').textContent='';ws.send(JSON.stringify({seq:frame.seq,command}));render();
 }
-function selectUnit(id){selected=id;render()}
+function selectUnit(id){selected=id;planningMode=false;render()}
 function target(x,y,queue=false){
   if(!canAct())return;
   const unit=ownSelected(),view=frame.view,tile=view.terrain[x][y];
@@ -55,7 +70,15 @@ function target(x,y,queue=false){
   if(move){send(move);return}
   if(unit.canPlan){send({kind:'planMove',unitId:unit.id,target:{x,y}})}
 }
-function drawTile(v,x,y,moves,path){
+const directions=[['top',0,-1],['right',1,0],['bottom',0,1],['left',-1,0]];
+const arrowSprite={left:0,up:1,right:2,down:3};
+const retreatSprite={left:0,bottom:1,right:2,top:3};
+function outline(parent,x,y,inRegion,path){
+  for(const [i,[name,dx,dy]] of directions.entries()){
+    if(!inRegion(x+dx,y+dy))art(parent,path,4,1,i,0,4);
+  }
+}
+function drawTile(v,x,y,moves,path,overlays){
   const tile=v.terrain[x][y],known=dynamic(tile),key=x+','+y,hasMove=moves.has(key),b=el('button',undefined,'tile');
   const own=v.own.filter(u=>u.at.x===x&&u.at.y===y),enemy=v.enemies.filter(u=>u.at.x===x&&u.at.y===y);
   const unit=own.find(u=>u.id===selected)||own[0]||enemy[0];
@@ -75,11 +98,23 @@ function drawTile(v,x,y,moves,path){
   if(['City','Town'].includes(tile.type)&&[0,1].includes(known.owner)&&!known.ruined)art(b,'assets/flags.png',2,1,known.owner,0,1);
   if(known.fire)art(b,'assets/fire.png',1,1,0,0,2);
   if(!tile.visible)b.append(el('span',undefined,'fog'));
-  if(unit){
+  if(unit&&$('overlay-units').checked){
     const node=image(unit,v,'unit-sprite');b.append(node);
     art(b,'assets/player_indicators.png',2,1,unit.side,0,4);
     if(unit.battle)art(b,'assets/Combat2.png',1,1,0,0,5);
     if(own.length+enemy.length>1)b.append(el('span',String(own.length+enemy.length),'unit-badge'));
+  }
+  if(tile.visible&&$('overlay-sight').checked){
+    outline(b,x,y,(px,py)=>!v.terrain[px]?.[py]||v.terrain[px][py].visible,'assets_test/box_surround_32.png');
+  }
+  if($('overlay-supply').checked&&overlays.supply.has(key)){
+    outline(b,x,y,(px,py)=>!v.terrain[px]?.[py]||overlays.supply.has(px+','+py),'assets_test/box_surround_teal.png');
+  }
+  if($('overlay-moves').checked)for(const direction of overlays.moves.get(key)||[]){
+    if(Object.hasOwn(arrowSprite,direction))art(b,'assets_test/movement_arrows_32.png',4,1,arrowSprite[direction],0,4);
+  }
+  if($('overlay-retreat').checked)for(const direction of overlays.blocks.get(key)||[]){
+    if(Object.hasOwn(retreatSprite,direction))art(b,'assets/retreat_constraints_32.png',4,2,retreatSprite[direction],0,5);
   }
   if(hasMove)b.classList.add('legal');
   if(path.has(key))b.classList.add('planned');
@@ -92,7 +127,7 @@ function drawTile(v,x,y,moves,path){
   // the same player-knowledge pathfinder. Nothing here fabricates legal paths.
   const plan=canAct()&&ownSelected()?.canPlan&&tile.passable!==false;
   b.disabled=!connected||pending;
-  b.onclick=()=>{inspected={x,y};if(own.length){const i=own.findIndex(u=>u.id===selected);selected=own[(i+1)%own.length].id}render()};
+  b.onclick=()=>{inspected={x,y};if(!planningMode&&own.length){const i=own.findIndex(u=>u.id===selected);selected=own[(i+1)%own.length].id}render()};
   b.oncontextmenu=e=>{e.preventDefault();target(x,y,e.shiftKey)};
   return b;
 }
@@ -115,11 +150,21 @@ function render(){
   const wind=v.weather.wind||[0,0],windNames={'0,-1':'↑','1,-1':'↗','1,0':'→','1,1':'↘','0,1':'↓','-1,1':'↙','-1,0':'←','-1,-1':'↖','0,0':'calm'};
   $('weather').textContent=(v.weather.rain?'Rain':'Dry')+' · Wind '+(windNames[wind.join(',')]||'—');updateWill(v);
   const u=ownSelected(),actions=v.actions.filter(a=>a.unitId===selected);
+  if(!connected||v.turn!==v.side||win!==null||!u)planningMode=false;
+  const planner=$('plan-mode');planner.disabled=!canAct()||!u?.canPlan;planner.setAttribute('aria-pressed',String(planningMode));planner.textContent=planningMode?'Choosing destination — cancel':'Choose destination';
   const moves=new Map(actions.filter(a=>a.kind==='move').map(a=>[a.target.x+','+a.target.y,a]));
   const path=new Set((u?.plannedPath||[]).map(p=>p.x+','+p.y));
   const board=$('board');board.replaceChildren();board.style.setProperty('--cols',v.size.width);
   $('layout').style.setProperty('--board-width',(v.size.width*Number($('zoom').value)+10)+'px');
-  for(let y=0;y<v.size.height;y++)for(let x=0;x<v.size.width;x++)board.append(drawTile(v,x,y,moves,path));
+  const projected=v.overlays||{},byPoint=items=>{
+    const result=new Map();for(const item of items||[]){const key=item.at.x+','+item.at.y;
+      if(!result.has(key))result.set(key,[]);result.get(key).push(item.direction)}
+    return result;
+  };
+  const overlays={moves:byPoint(projected.enemyMoves),blocks:byPoint(projected.retreatBlocks),
+    supply:new Set((projected.supplyReach||[]).map(p=>p.x+','+p.y))};
+  $('supply-overlay-label').hidden=!projected.citySupplyEnabled;
+  for(let y=0;y<v.size.height;y++)for(let x=0;x<v.size.width;x++)board.append(drawTile(v,x,y,moves,path,overlays));
   $('unit-title').textContent=colors[v.side]+' army · '+(v.factions?.[v.side]?.replace(/^./,c=>c.toUpperCase())||'');
   $('units').replaceChildren();
   for(const [i,unit] of v.own.entries()){
@@ -166,7 +211,7 @@ function render(){
     $('recent-battles').append(el('h3','Recent battles'));
     for(const b of v.recentBattles.slice(-3).reverse()){
       const report=el('div',undefined,'muted');
-      report.append(el('strong','Turn '+(b.turn+1)+' · '+b.at.x+','+b.at.y+' · '+(b.winner===null?'No winner':colors[b.winner]+' won')));
+      report.append(el('strong','Turn '+(Math.floor(b.turn)+1)+(b.turn%1===0?'':' resolution')+' · '+b.at.x+','+b.at.y+' · '+(b.winner===null?'No winner':colors[b.winner]+' won')));
       for(const update of b.ownUpdates)report.append(el('div',update.name+' · '+update.event+' · '+update.active+' active'));
       $('recent-battles').append(report);
     }
@@ -175,7 +220,7 @@ function render(){
 }
 function connect(){
   if(ws&&ws.readyState<2)ws.close();
-  frame=null;selected=null;inspected=null;pending=false;connected=false;
+  frame=null;selected=null;inspected=null;pending=false;connected=false;planningMode=false;
   $('error').textContent='';$('game').hidden=true;$('connect').disabled=true;
   const room=$('room').value.trim(),token=$('token').value.trim();
   if(!/^[a-zA-Z0-9_-]{1,64}$/.test(room)||!token){$('error').textContent='Enter a valid room and private token.';$('connect').disabled=false;return}
@@ -186,20 +231,62 @@ function connect(){
   socket.onmessage=e=>{
     if(ws!==socket)return;
     const msg=JSON.parse(e.data);pending=false;
-    if(msg.type==='state'){frame=msg;connected=true;$('setup-grid').hidden=true;$('error').textContent=''}
-    else $('error').textContent=msg.error;
+    if(msg.type==='state'){frame=msg;connected=true;$('setup-grid').hidden=true;$('error').textContent='';if(!$('admin-room').value)$('admin-room').value=room}
+    else {
+      $('error').textContent=messageFor(msg.error);
+      if(['credential-expired-or-revoked','room-expired-or-deleted','room-deleted'].includes(msg.error)){
+        connected=false;socket.close();$('setup-grid').hidden=false;$('connect').disabled=false;
+      }
+    }
     render();
   };
   socket.onerror=()=>{if(ws===socket){$('error').textContent='Unable to connect. Check the room and player token.';$('connect').disabled=false}};
-  socket.onclose=()=>{if(ws===socket){connected=false;pending=false;$('setup-grid').hidden=false;$('connect').disabled=false;render()}};
+  socket.onclose=e=>{if(ws===socket){connected=false;pending=false;$('setup-grid').hidden=false;$('connect').disabled=false;if(e.reason)$('error').textContent=messageFor(e.reason);render()}};
 }
 $('join-form').onsubmit=e=>{e.preventDefault();connect()};
 $('disconnect').onclick=()=>{if(ws)ws.close()};
 $('end-turn').onclick=()=>send({kind:'endTurn'});
+$('plan-mode').onclick=()=>{planningMode=!planningMode;render()};
 $('surrender').onclick=()=>{if(confirm('Surrender this match?'))send({kind:'surrender'})};
 $('zoom').onchange=()=>{document.documentElement.style.setProperty('--tile',$('zoom').value+'px');render()};
+for(const input of document.querySelectorAll('#overlay-controls input'))input.onchange=render;
 document.documentElement.style.setProperty('--tile',$('zoom').value+'px');
 $('hide-invite').onclick=()=>{$('invite-token').textContent='';$('invite-box').hidden=true};
+function showInvite(room,side,token,expiresAt){
+  $('invite-title').textContent='Private '+(side===0?'Blue':'White')+' player invitation';
+  $('invite-role-label').textContent=(side===0?'Blue':'White')+' player token'+(Number.isFinite(expiresAt)?' (expires '+new Date(expiresAt).toLocaleString()+')':'');
+  $('invite-room').textContent=room;$('invite-token').textContent=token;$('invite-box').hidden=false;
+}
+$('admin-form').onsubmit=e=>e.preventDefault();
+async function admin(action){
+  delete $('admin-result').dataset.result;
+  const key=$('admin-key').value.trim(),room=$('admin-room').value.trim()||$('room').value.trim(),side=Number($('admin-side').value);
+  if(!key){$('admin-result').textContent='Enter the setup key.';return}
+  if(action!=='cleanup'&&!/^[a-zA-Z0-9_-]{1,64}$/.test(room)){$('admin-result').textContent='Enter a room name.';return}
+  if(action==='delete'&&!confirm('Delete this room and its saved match?'))return;
+  if(action==='revoke'&&!confirm('Revoke this player token and disconnect that player?'))return;
+  if(action==='rotate'&&!confirm('Rotate the player token and disconnect the previous token holder?'))return;
+  if(action==='cleanup'&&!confirm('Delete expired rooms and abandon expired reservations?'))return;
+  const buttons=['rotate','revoke','delete-room','cleanup'];for(const id of buttons)$(id).disabled=true;
+  try{
+    const endpoint=action==='cleanup'?'/rooms/cleanup':action==='delete'?'/rooms/'+encodeURIComponent(room):'/rooms/'+encodeURIComponent(room)+'/roles/'+side+'/'+action;
+    const response=await fetch(endpoint,{method:action==='delete'?'DELETE':'POST',headers:{Authorization:'Bearer '+key}});
+    const result=await response.json();
+    if(!response.ok)throw Error(result.error||'Administration failed');
+    if(action==='rotate'){
+      if(typeof result.token!=='string')throw Error('Unexpected token response');
+      showInvite(room,side,result.token,result.expiresAt);
+      $('admin-result').textContent='Replacement token created. Share it privately.';
+    }else{
+      if($('invite-room').textContent===room&&action!=='cleanup'){$('invite-token').textContent='';$('invite-box').hidden=true}
+      $('admin-result').textContent=action==='revoke'?'Player token revoked.':action==='delete'?'Room deleted.':'Expired rooms cleaned.';
+    }
+    $('admin-result').dataset.result=action;
+  }catch(error){$('admin-result').textContent=messageFor(error.message)}
+  finally{$('admin-key').value='';for(const id of buttons)$(id).disabled=false}
+}
+$('rotate').onclick=()=>admin('rotate');$('revoke').onclick=()=>admin('revoke');$('delete-room').onclick=()=>admin('delete');$('cleanup').onclick=()=>admin('cleanup');
+
 function preset(level){
   const options={'fog_of_war':true,'fire':level!=='Beginner','line_of_sight_blocking':level==='Advanced','live_off_land':level!=='Beginner','dissent':level==='Advanced','advanced_victory':false,'city_based_supply':false};
   if(level==='Custom')return;
@@ -217,13 +304,16 @@ $('create-form').onsubmit=async e=>{
     if(!response.ok)throw Error(result.error||'Unable to create room');
     if(typeof result.room!=='string'||!Array.isArray(result.tokens)||result.tokens.length!==2)throw Error('Unexpected room response');
     $('room').value=result.room;$('token').value=result.tokens[0];
-    $('invite-room').textContent=result.room;$('invite-token').textContent=result.tokens[1];$('invite-box').hidden=false;
+    showInvite(result.room,1,result.tokens[1]);$('admin-room').value=result.room;
     $('setup-key').value='';connect();
-  }catch(error){$('error').textContent=error.message}finally{$('create').disabled=false}
+  }catch(error){$('error').textContent=messageFor(error.message)}finally{$('create').disabled=false}
 };
 document.addEventListener('keydown',e=>{
   if(!frame||!connected||['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName)||document.activeElement?.isContentEditable)return;
   if(/^[1-9]$/.test(e.key)){const u=frame.view.own[Number(e.key)-1];if(u){e.preventDefault();selectUnit(u.id)}return}
+  const overlayKeys={a:'overlay-sight',r:'overlay-units',m:'overlay-moves',g:'overlay-supply'};
+  const overlay=overlayKeys[e.key.toLowerCase()];
+  if(overlay&&!$(overlay).closest('label').hidden){e.preventDefault();$(overlay).checked=!$(overlay).checked;render();return}
   if(!canAct())return;
   if(e.code==='Space'){if(document.activeElement?.tagName==='BUTTON'&&!document.activeElement.classList.contains('tile'))return;e.preventDefault();send({kind:'endTurn'});return}
   const names={p:'pillage',s:'sack',c:'capture',f:'start_fire'};

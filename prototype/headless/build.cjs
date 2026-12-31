@@ -49,6 +49,18 @@ for (const file of files) {
 }
 parts.push(fs.readFileSync(path.join(__dirname,'match-interface.js'),'utf8'));
 parts.push('}\nexport function restoreMatch(seed,options,log,runtimeOptions){const m=createMatch(seed,options,runtimeOptions);for(const {side,command} of log)m.perform(side,command);return m;}');
+parts.push(`
+export function restoreCompactMatch(seed,options,log,completedTurns,runtimeOptions){
+  const match=createMatch(seed,options,runtimeOptions);
+  let offset=0;
+  for(const record of completedTurns){
+    if(!Number.isSafeInteger(record.throughSeq)||record.throughSeq<=offset||record.throughSeq>log.length)throw new Error('invalid-compact-turn');
+    match.applyCompletedTurn(record,log.slice(offset,record.throughSeq));
+    offset=record.throughSeq;
+  }
+  for(const {side,command} of log.slice(offset))match.perform(side,command);
+  return match;
+}`);
 var sourceText=parts.join('\n;\n')+'\n';
 const hash=crypto.createHash('sha256').update(sourceText).digest('hex');
 fs.writeFileSync(output,sourceText+'export const RULES_HASH='+JSON.stringify(hash)+';\n');

@@ -22,8 +22,8 @@ The temporary local harness removes its DB on exit; the isolated persistence
 tests explicitly recreate the runtime using the same DB.
 
 - Left click terrain/units to inspect, right click to plan, Shift+right click
-  to append, right click the current location to clear. Touch and keyboard
-  navigation can use explicit action buttons. The server validates every order.
+  to append, right click the current location to clear. Touch: select a unit, turn on Choose destination, tap a tile and press Move here.
+  This preserves the selected army on occupied destination tiles. The server validates every order.
 - `/play` is the simple diagnostic client. Both UIs see only the authenticated
   player's projection. Inactive players in fog get own units and remembered
   terrain, never current hidden enemies.
@@ -33,7 +33,12 @@ tests explicitly recreate the runtime using the same DB.
   Stale/replayed or malformed commands, wrong-turn/role, cross-room access and
   incompatible rules versions are rejected. No client supplies a seed or
   complete world state for an authoritative match.
-- Reconnecting uses the exact seed and accepted action log. The host keeps
+- Use the collapsed Room administration panel with the setup key to rotate or
+  revoke invitations, delete a dynamic room, or clean expired rooms. See
+  [lifecycle policy](security-policy.md) for expiry, quotas and hosted defaults.
+- Reconnecting uses the exact seed and accepted action log plus verified compact
+  completed-turn checkpoints. If derived records are absent or invalid, the
+  full ordered log is replayed and the index rebuilt. The host keeps
   only filtered views in its revision cache; diagnostic full-world trace
   retention is disabled. Old rule versions cannot silently reinterpret a game.
 
@@ -45,6 +50,8 @@ From the repo root after installing Python Playwright and Chromium:
 python tools/rendered-browser-probe.py --fire both
 python tools/rendered-browser-probe.py --planning
 python tools/rendered-browser-probe.py --dynamic
+python tools/rendered-browser-probe.py --admin
+python tools/rendered-map-load-probe.py
 python tools/authoritative-browser-probe.py
 ```
 
@@ -64,12 +71,13 @@ source and assets automatically, not committed duplicate artwork.
 
 ## Boundaries
 
-The authoritative UI reproduces core original artwork and commands, not every
-legacy overlay or pixel of the Crafty DOM. Incomplete map locations (Northern
-Ontario, Idaho), incomplete factions and Siege are not offered. Larger-map
-tests are still bounded. Dynamic rooms have a capped registry but lack expiry,
-revocation, account identity and abuse-rate controls; the 500-event prototype
-limit is not a production capacity claim.
+The authoritative UI reproduces core original artwork and commands, including
+visible enemy movement, own retreat constraints and player-known supply reach.
+Enemy sight ranges using hidden terrain are deliberately absent. Incomplete map locations (Northern
+Ontario, Idaho), incomplete factions and Siege are not offered. Room and player capabilities expire; role tokens can be rotated or revoked.
+There are persistent action and room limits. Account-level identity, edge
+access and actual hosted idle behavior remain unverified. Larger map tests
+are bounded; the initial hosted policy allows tiny maps only.
 
 See the [private hosted canary checklist](../../docs/hosted-canary.md).
 No account or hosted resources have been created.

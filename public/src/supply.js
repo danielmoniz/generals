@@ -25,10 +25,17 @@ var Supply = {
 
   // @TODO This can not yet handle being used to see an opponent's city's
   // supply area without gibing away other information, eg. unspotted fire.
-  getCitySupplyArea: function(side, use_all_enemies, cities) {
+  getCitySupplyArea: function(side, use_all_enemies, cities, projection_only) {
     var points = [];
     var owned_settlements = Query.getOwnedSettlements(side, cities);
-
+    // The actual supply rule continues to use the real world. A player-only
+    // overlay instead uses remembered terrain and currently visible effects;
+    // it must not reveal hidden fires, battles or alter supply bookkeeping.
+    var visible_points = projection_only ? LineOfSight.getPointsInSight(side) : undefined;
+    var is_visible = function(p) {
+      return !Game.fog_of_war || !!(visible_points && visible_points[p.x] && visible_points[p.x][p.y]);
+    };
+    if (projection_only) owned_settlements = owned_settlements.filter(s=>is_visible(s.at()));
     var units = Units.getUnitsBySide(side);
     if (use_all_enemies) {
       var enemy_units = units.enemy;
@@ -41,16 +48,14 @@ var Supply = {
     });
 
     var battles = Entity.get('Battle');
+    if (projection_only) battles=battles.filter(b=>is_visible(b.at()));
     var barriers = this.getBattleBarriers(battles, side);
 
-    var target = { x: -1, y: -1 };
-    var current_location = { x: -1, y: -1 };
-    var friendly_unit = units.friendly[0];
-    var stop_points = friendly_unit.getStopPoints(target, current_location, use_all_enemies);
+    var stop_points = Units.getStopPointsForSide(side, use_all_enemies);
 
     for (var i in owned_settlements) {
       var reachable_points = [];
-      var graph = new Graph(Game.terrain_difficulty_with_roads);
+      var graph = new Graph(projection_only ? Game.spotted[side].movement : Game.terrain_difficulty_with_roads);
       this.makeEntitiesUnreachable(graph.grid, enemy_units);
 
       var settlement = owned_settlements[i];
@@ -74,11 +79,12 @@ var Supply = {
 
       var reachable_points = Game.pathfind.findReachablePoints(graph, start, settlement.supply_range, stop_points, 1, barriers);
       // @TODO Does not supply self!
-      settlement.supplied_points = Utility.getSpacialArrayFromList(reachable_points);
+      if (!projection_only) settlement.supplied_points = Utility.getSpacialArrayFromList(reachable_points);
 
       points = points.concat(reachable_points);
     }
 
+    if (projection_only) points=points.filter(is_visible);
     var spacial_points = Utility.getSpacialArrayFromList(points);
     return spacial_points;
   },
@@ -142,6 +148,9 @@ var Supply = {
 
     for (var i in units) {
       var unit = units[i];
+      // Eating can cause attrition/disbandment. A force that no longer exists
+      // cannot replenish its carried supplies.
+      if (!unit.alive) continue;
       unit.storeSupply();
     }
 

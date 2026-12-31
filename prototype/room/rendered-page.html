@@ -31,6 +31,7 @@ details summary{cursor:pointer;color:var(--accent);font-size:14px}.checks{displa
 .tile.selected::after{content:'';position:absolute;inset:0;border:2px solid #ffdb6f;z-index:5;pointer-events:none}
 .unit-sprite{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;image-rendering:pixelated;pointer-events:none;z-index:3}
 .unit-badge{position:absolute;bottom:1px;right:1px;background:#0a100a;color:white;font-size:10px;padding:1px 2px;z-index:6;border-radius:2px;pointer-events:none}
+#overlay-controls{display:flex;flex-wrap:wrap;gap:8px;margin:7px 0;color:#c3cbbd}#overlay-controls label{font-size:12px}
 #board-caption{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;color:#a6b2a1;font-size:12px;margin-top:8px}
 #units{display:grid;gap:5px}.unit-card{display:grid;grid-template-columns:32px 1fr;gap:7px;text-align:left;padding:7px;align-items:center;width:100%}
 .unit-card img{width:32px;height:32px;image-rendering:pixelated}.unit-card.selected{border-color:#d2be71;background:#383d29}.unit-card strong{font-size:14px}.unit-card small{display:block;color:#b3c0b1;font-size:12px}
@@ -65,13 +66,20 @@ details summary{cursor:pointer;color:var(--accent);font-size:14px}.checks{displa
 </div></details><button id="create" class="primary">Create private room</button></form>
 <p class="muted">Siege is disabled until its rules are verified. Setup requires the local host's key.</p></section>
 </div>
-<div id="invite-box" hidden><strong>Invite the second player privately</strong><div>Room: <code id="invite-room"></code></div><div>White player token: <code id="invite-token"></code></div><p class="muted">Share only this invitation with the other player. It grants control of White.</p><button id="hide-invite">Hide invitation</button></div>
+<div id="invite-box" hidden><strong id="invite-title">Invite the second player privately</strong><div>Room: <code id="invite-room"></code></div><div><span id="invite-role-label">White player token</span>: <code id="invite-token"></code></div><p class="muted">Share only with the intended role holder. This capability grants control of that side.</p><button id="hide-invite">Hide invitation</button></div>
+<details id="admin-panel" style="margin:12px 0;max-width:600px"><summary>Private room administration (setup key required)</summary>
+<section style="margin-top:6px"><form id="admin-form">
+<label>Setup key<input id="admin-key" type="password" autocomplete="off"></label>
+<div class="pair"><label>Room<input id="admin-room" autocomplete="off" placeholder="Current room"></label><label>Player<select id="admin-side"><option value="0">Blue</option><option value="1" selected>White</option></select></label></div>
+<div class="row"><button type="button" id="rotate">Rotate token</button><button type="button" id="revoke" class="danger">Revoke token</button><button type="button" id="delete-room" class="danger">Delete room</button><button type="button" id="cleanup">Clean expired rooms</button></div>
+</form><p class="muted">Rotation invalidates the previous role token and disconnects its sockets. Deletion ends the room and removes its saved match.</p><div id="admin-result" role="status"></div></section></details>
 <div id="error" role="alert"></div>
 <div id="game" hidden>
 <div id="topbar"><span id="status" role="status">Connecting…</span><div id="weather"></div><div id="will"></div><div class="row"><label>Zoom<select id="zoom"><option value="32">Classic</option><option value="40" selected>Large</option><option value="48">XL</option></select></label><button id="disconnect">Disconnect</button></div></div>
 <div id="layout">
 <div><div id="board-wrap"><div id="board" aria-label="Generals map"></div></div>
-<div id="board-caption"><span>Left-click to inspect; right-click plans, Shift + right-click queues. Touch: inspect, then Move here.</span><span>1–9 select · P pillage · C capture · F fire · Space end turn</span></div></div>
+<div id="overlay-controls"><button type="button" id="plan-mode" aria-pressed="false">Choose destination</button><label class="check"><input id="overlay-units" type="checkbox" checked>Units (R)</label><label class="check"><input id="overlay-sight" type="checkbox">Sight (A)</label><label class="check"><input id="overlay-moves" type="checkbox" checked>Enemy movement (M)</label><label class="check"><input id="overlay-retreat" type="checkbox" checked>Blocked retreat</label><label class="check" id="supply-overlay-label"><input id="overlay-supply" type="checkbox">Known supply reach (G)</label></div>
+<div id="board-caption"><span>Left-click to inspect; right-click plans, Shift + right-click queues. Touch: select a unit, choose destination, tap a tile, then Move here.</span><span>1–9 select · P pillage · C capture · F fire · Space end turn</span></div></div>
 <section><h2 id="unit-title">Army</h2><div id="units"></div>
 <div id="selected-info"></div><h3>Selected terrain</h3><div id="tile-info" class="muted"></div><div id="tile-actions" class="row" style="margin:8px 0"></div><h3>Actions</h3><div id="actions"></div>
 <div class="row" style="margin-top:14px"><button id="end-turn" class="primary">End turn</button><button id="surrender" class="danger">Surrender</button></div>

@@ -3,6 +3,9 @@
   "name": "generals-rescue-canary",
   "main": "generals-worker.mjs",
   "compatibility_date": "2026-01-01",
+  "compatibility_flags": ["web_socket_auto_reply_to_close"],
+  // Fail closed until exact private origin and setup-key expiry are configured.
+  "vars": { "GENERALS_HOSTED": "1" },
   "durable_objects": {
     "bindings": [
       { "name": "GENERALS_ROOMS_DO", "class_name": "GeneralsRoom" }

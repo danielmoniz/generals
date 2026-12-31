@@ -103,3 +103,42 @@ half-turn checkpoints with the same commands through the shared engine.
 Map height, roads (including the original scene's sprite choice), names and
 faction identities are public geography; hidden dynamic terrain fields stay
 last known, and opponent paths/supply remain private.
+
+### Trusted completed-turn replay experiment
+
+A room may opt into a compact replay index with factory runtime options
+`{recordTrace:false,compactTurns:true}`. Each successfully completed turn
+adds a server-derived `completedTurns` record: side, turn, accepted-event
+sequence boundary, original `Game.saveOnline()` payload, and semantic
+checkpoint digest. The full chronological accepted command log remains the
+authoritative audit source, including unfinished-turn orders and surrender.
+
+`restoreCompactMatch(seed, options, fullLog, completedTurns, runtimeOptions)`
+loads each trusted payload with the original `Game.loadOnline()` and
+original turn transition, then applies the live suffix chronologically. It
+validates the sequences, actor, ordered unit actions and movement data
+bounds; verifies a deterministic digest of enriched state and both players'
+non-action observations and knowledge; and throws on failure. A room must
+discard a failed speculative runtime, restore from the full accepted command
+log instead, and never accept compact records or raw path lists from clients.
+The digest is a non-cryptographic consistency check for trusted local storage,
+not an authentication mechanism. The existing rules hash guards code version.
+
+Optional checkpoint collection cannot reject a legal accepted command:
+`compactFailure` reports failure and further records stop until reconstruction.
+A partial contiguous checkpoint prefix is valid; later commands replay in
+their original order. No events are discarded and replays still scale with
+the number and complexity of completed turns.
+
+```sh
+node prototype/headless/build.cjs
+node --test prototype/headless/compact.test.mjs
+node prototype/headless/compact-bench.mjs
+```
+
+The benchmark compares ordinary and compact recovery across seeds 42, 17
+and 314 (including a larger map/different factions), mixed unit-action
+ordering, repeated movement edits, battles and retreat. It checks actual
+future legal decisions/continuation and both player-specific observations,
+not just a final winner. This is not full ECS serialization or a guarantee
+of unlimited room size/hosting CPU costs.

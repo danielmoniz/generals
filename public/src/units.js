@@ -111,6 +111,30 @@ var Units = {
     return visible;
   },
 
+
+  // Side-scoped stop points are also used for city supply and remain valid
+  // after the last friendly unit has disbanded. Preserve the original ordering
+  // and sight filter used by every unit's movement planner.
+  getStopPointsForSide: function(side, ignore_sight) {
+    var stop_points = [];
+    var enemy_units = ignore_sight ? this.getEnemyUnits(side) : this.getVisibleEnemyUnits(side);
+    for (var i in enemy_units) stop_points.push(enemy_units[i].at());
+
+    var fires = ignore_sight ? Query.getNonDestroyed('Fire') : Query.getNonDestroyedFiresInSight(side);
+    for (var i in fires) stop_points.push(fires[i].at());
+
+    var sieges = Entity.get('Siege');
+    for (var i in sieges) {
+      var siege = sieges[i];
+      if (siege.sieging_side == side) continue;
+      stop_points.push(siege.at());
+      for (var j in siege.affected_tiles) stop_points.push(siege.affected_tiles[j].at());
+    }
+
+    Utility.removeDuplicatePoints(stop_points);
+    return stop_points;
+  },
+
   removeUnitFromList: function(unit_id, units) {
     for (var i=units.length - 1; i>=0; i--) {
       if (!units[i] || units[i].getId() == unit_id) {

@@ -33,7 +33,7 @@ var PlayerAPI = (function() {
       quantity:u.quantity,active:u.getActive(),movement:u.movement,
       maxMovement:u.max_movement,supply:u.supply_remaining,maxSupply:u.max_supply,
       dissent:u.dissent,battle:!!u.battle,sprite:spriteOf(u),injured:u.injured,
-      plannedTarget:u.move_target ? coordinate(u.move_target) : null,
+      plannedTarget:u.move_target_path_list?.length ? coordinate(u.move_target_path_list.at(-1)) : null,
       plannedPath:(u.move_target_path_list||[]).map(coordinate),
       canPlan:canPlan(u,u.side),
       canQueue:canPlan(u,u.side)&&!!(u.move_target_path_list&&u.move_target_path_list.length)
@@ -70,7 +70,49 @@ var PlayerAPI = (function() {
     }
     return actions;
   }
-  function observe(side) {
+  function overlays(side, visible) {
+    var result={enemyMoves:[],retreatBlocks:[],supplyReach:[],citySupplyEnabled:!!Game.city_based_supply};
+    if (!canAct(side)) return result;
+    // Match the original movement-arrow convention, but emit only segments
+    // with both endpoints currently visible, and no opponent path/identity.
+    var seenArrows=new Set();
+    for (var enemy of Units.getEnemyUnits(side)) {
+      var path=[enemy.start_location].concat(enemy.last_moves||[]);
+      for(var i=1;i<path.length;i++){
+        var a=path[i-1],b=path[i];
+        if(!a||!b||!visible(a)||!visible(b))continue;
+        var directions=EnemyMoves.getMovementArrowFromAdjacentPoints(a,b);
+        if(!directions)continue;
+        for(var j=0;j<2;j++){
+          var point=j===0?a:b,direction=directions[j],key=point.x+','+point.y+','+direction;
+          if(!seenArrows.has(key)){seenArrows.add(key);result.enemyMoves.push({at:coordinate(point),direction:direction});}
+        }
+      }
+    }
+    var seenBlocks=new Set();
+    for(var unit of Units.getFriendlyUnits(side)){
+      if(!unit.battle)continue;
+      var battle=unit.isBattlePresent();
+      if(!battle)continue;
+      var constraint=battle.getRetreatConstraints(unit.at());
+      var here=unit.at();
+      for(var blocked of constraint.getAdjacentBlockedSpaces(unit.battle_side,Game.map_grid)){
+        if(!visible(blocked))continue;
+        var direction=constraint.relativeToCardinalDirection(constraint.getArrayDirection(blocked));
+        var key=blocked.x+','+blocked.y+','+direction;
+        if(!seenBlocks.has(key)){seenBlocks.add(key);result.retreatBlocks.push({at:coordinate(blocked),direction:direction});}
+      }
+    }
+    if (Game.city_based_supply) {
+      var area=Supply.getCitySupplyArea(side,false,undefined,true);
+      for(var x in area)for(var y in area[x]){
+        var p={x:Number(x),y:Number(y)};
+        if(area[x][y]&&visible(p))result.supplyReach.push(p);
+      }
+    }
+    return result;
+  }
+  function observe(side,includeActions=true) {
     requireSide(side);
     // Use the player's existing line-of-sight knowledge. Never fall back to
     // the complete opponent roster if the corresponding cache is unavailable.
@@ -119,12 +161,13 @@ var PlayerAPI = (function() {
       ground:Game.location.ground?Object.assign({},Game.location.ground):null,
       capabilities:{surrender:Game.player_winner===undefined,planMove:canAct(side),queueMove:canAct(side)},
       terrain:terrain,
+      overlays:overlays(side,visible),
       own:Units.getFriendlyUnits(side).filter(u=>u.alive).map(ownUnit),
       recentBattles:(Game.battle_reports||[]).filter(b=>b.attacker===side||b.defender===side)
         .map(b=>({turn:b.turn,at:coordinate(b.at),winner:b.winner,
           ownUpdates:b.updates.filter(u=>u.side===side).map(u=>Object.assign({},u))})),
       enemies:Units.getEnemyUnits(side).filter(u=>u.alive&&visible(point(u))).map(seenUnit),
-      actions:legalActions(side)
+      actions:includeActions?legalActions(side):[]
     };
   }
   function matchingAction(candidate, command) {

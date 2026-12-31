@@ -162,3 +162,27 @@ test('room can opt out of diagnostic checkpoint retention without changing rules
   assert.deepEqual(restored.observe(1),compact.observe(1));
   assert.equal(restored.trace.length,0);
 });
+
+test('original overlays expose only current player-visible points and do not change shared rules',()=>{
+  const m=createMatch(314,{factions:['aztecs','carthage'],city_based_supply:true});
+  let supply=0,enemyMoves=0,retreatBlocks=0;
+  for(let turn=0;turn<18&&m.observe(0).winner===null;turn++){
+    const side=m.observe(0).turn;
+    for(const viewer of [0,1]){
+      const before=m.snapshot(),view=m.observe(viewer),after=m.snapshot();
+      assert.deepEqual(after,before,'overlay observation must not mutate normalized rules state');
+      const o=view.overlays;
+      assert.equal(o.citySupplyEnabled,true);
+      assert.ok(o.enemyMoves.every(a=>view.terrain[a.at.x][a.at.y].visible));
+      assert.ok(o.retreatBlocks.every(a=>view.terrain[a.at.x][a.at.y].visible));
+      assert.ok(o.supplyReach.every(p=>view.terrain[p.x][p.y].visible));
+      if(viewer!==side){assert.deepEqual(o.enemyMoves,[]);assert.deepEqual(o.retreatBlocks,[]);assert.deepEqual(o.supplyReach,[]);}
+      supply+=o.supplyReach.length;enemyMoves+=o.enemyMoves.length;retreatBlocks+=o.retreatBlocks.length;
+    }
+    playTurn(m,side,turn<2);
+  }
+  assert.notEqual(m.observe(0).winner,null);assert.ok(supply>0);assert.ok(enemyMoves>0);
+  const restored=restoreMatch(314,{factions:['aztecs','carthage'],city_based_supply:true},m.log);
+  assert.deepEqual(restored.snapshot(),m.snapshot());assert.deepEqual(restored.observe(0),m.observe(0));assert.deepEqual(restored.observe(1),m.observe(1));
+  console.log(JSON.stringify({supplyOverlayPoints:supply,visibleEnemyArrows:enemyMoves,visibleRetreatBlocks:retreatBlocks}));
+});

@@ -176,3 +176,36 @@ restored in 5.4s after complete runtime loss; 501st action rejected before
 and after restart. Full strict legal-list generation costs more than the old
 approximate overlay, while targeted command replay is faster. These are
 local measurements, not hosted performance guarantees.
+
+## Local pre-host hardening
+
+- Six lifecycle tests exercise real WS expiry/revocation/rotation, persisted room
+  and action quotas, cleanup/expiry handler, exact origin, invalid setup and
+  cross-room credentials, frame/event limits and stale/concurrent commands.
+  Actual hosted alarms and edge access remain canary checks.
+- A derived bounded completed-turn index reuses original saved turn payloads;
+  full accepted events remain authoritative. Exact digest includes both private
+  role projections and rule state. Mixed movement/queue/clear/fire and six
+  actual retreats passed compact/full replay equality. Local SQLite migration
+  (18 existing events, three checkpoints), corrupt-index fallback, reconnect
+  and continuation to natural winner at event 43 passed; no rule-version bypass.
+- A small-map original city-supply bug was reproduced at event 104: starvation
+  disbanded the final army, then stale-unit supply processing crashed. The
+  side-aware existing stop-point calculation and missing-unit guard now let the
+  same 105-event match finish naturally. Three focused legacy and one complete
+  native replay regression guard it.
+- Original visible enemy-movement, retreat and known supply overlays are
+  projected from player knowledge. No hidden dynamic cells or enemy routes
+  are transmitted. Seed314 exact replay exercised 30 visible enemy arrows,
+  289 supply points and a retreat marker without mutating shared state.
+- Local full original and headless suites passed (125 and 11 tests). Extended
+  small/medium map load and browser checks are separate opt-in diagnostics;
+  deployment is not authorized or implied.
+
+Rendered admin smoke: real room creation, rotated and revoked player token,
+reconnected with replacement, three turns/18 orders, deletion, 20 original
+asset URLs, no page errors. A medium map on 1300px desktop and 390px touch
+viewports rendered all 627 cells with internal map scrolling and no page
+overflow; explicit destination mode retained the actor when tapping a friendly
+occupied legal target, then accepted that move. Five accepted orders, 12
+original asset URLs, no errors.
