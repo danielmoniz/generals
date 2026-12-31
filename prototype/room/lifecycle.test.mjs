@@ -227,6 +227,14 @@ test('hosted policy fails closed: explicit expiry, exact origin, no fixtures, ma
     await expectError(await create(mf,options,{...createHeaders,...origin},'https://other.example'),403,'origin-denied');
     await expectError(await read(mf,'fixture',key,hostedBase),401,'unauthorized');
     assert.equal((await mf.dispatchFetch(hostedBase+'/play')).status,404);
+    const page=await mf.dispatchFetch(hostedBase+'/');assert.equal(page.status,200);
+    const html=await page.text();assert(!html.includes('id="diagnostic-link"'));
+    assert(!html.includes('value="medium"'));assert(!html.includes('value="large"'));
+    assert(html.includes('value="tiny" selected'));assert(!html.includes('id="room" value="local"'));
+    assert(page.headers.get('Content-Security-Policy').includes('wss://'+new URL(hostedBase).host));
+    assert(!page.headers.get('Content-Security-Policy').includes('ws: wss:'));
+    await expectError(await mf.dispatchFetch(hostedBase+'/game?token='+key),401,'unauthorized');
+    await expectError(await mf.dispatchFetch(hostedBase+'/game',{method:'POST',headers:origin}),405,'method');
     await expectError(await create(mf,{map_size:'medium'},{...createHeaders,...origin},hostedBase),400,'invalid-options');
     const res=await create(mf,options,{...createHeaders,...origin},hostedBase);assert.equal(res.status,201);
     const {room,tokens}=await res.json();

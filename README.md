@@ -19,7 +19,8 @@ Open **http://127.0.0.1:5085/game** in two independent browser profiles. The loc
 server prints a room named `local` and two temporary player tokens; enter a
 different one in each browser. Alternatively, use the printed setup key to
 create a private room with chosen factions, map and options, then share its
-second player token privately. Select units and inspect terrain with left
+second player’s invitation privately. Copy your own connection details before
+hiding the invitation or refreshing the page. Select units and inspect terrain with left
 click; right click to plan, Shift+right click to queue; or select Choose destination and tap the tile, then Move here. End Turn sends server-validated orders. Rejoin with
 the same room/token to resume.
 
@@ -59,7 +60,8 @@ python tools/rendered-browser-probe.py --dynamic
 python tools/browser-sync-probe.py --seed 42 --turns 24 --stress --relay-delay-ms 150
 ```
 
-These use independently connected real browsers. The old peer stress diagnostic
+These use independently connected real browsers. The rescue branch CI
+runs the rules, room and rendered-browser tests without cloud credentials. The old peer stress diagnostic
 intentionally examines shared state; agents should use their separate player views.
 
 ## Legacy baseline

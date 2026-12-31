@@ -42,14 +42,14 @@ details summary{cursor:pointer;color:var(--accent);font-size:14px}.checks{displa
 @media(max-width:760px){#main{padding:8px}#setup-grid,#layout{grid-template-columns:1fr}header{padding:10px}header small{display:none}#topbar{gap:6px}.will-group{min-width:120px}}
 </style>
 <script type="module" src="/game-client.js"></script></head>
-<body><header><h1>GENERALS</h1><small>Authoritative multiplayer • rescue preview</small><a href="/play">Diagnostic client</a></header>
+<body><header><h1>GENERALS</h1><small>Authoritative multiplayer • rescue preview</small><a id="diagnostic-link" href="/play">Diagnostic client</a></header>
 <main id="main">
 <div id="setup-grid">
 <section><h2>Join / resume a game</h2>
 <form id="join-form"><label>Room<input id="room" value="local" autocomplete="off" required></label>
 <label>Private player token<input id="token" type="password" autocomplete="off" required></label>
 <button id="connect" class="primary">Join game</button></form>
-<p class="muted">Each player has their own room token. Reconnect using the same token to resume the match.</p></section>
+<p class="muted">Enter the room name and the private token for your own side. Both players use this page in separate browsers. Save your token privately to resume.</p></section>
 <section><h2>Create a new game</h2>
 <form id="create-form"><label>Setup key<input id="setup-key" type="password" autocomplete="off" required></label>
 <div class="pair"><label>Blue faction<select id="faction0"><option value="mongols">Mongols</option><option value="romans">Romans</option><option value="carthage">Carthage</option><option value="aztecs">Aztecs</option></select></label><label>White faction<select id="faction1"><option value="romans">Romans</option><option value="mongols">Mongols</option><option value="carthage">Carthage</option><option value="aztecs">Aztecs</option></select></label></div>
@@ -64,9 +64,9 @@ details summary{cursor:pointer;color:var(--accent);font-size:14px}.checks{displa
 <label class="check"><input type="checkbox" data-option="advanced_victory">Advanced victory</label>
 <label class="check"><input type="checkbox" data-option="city_based_supply">City-based supply</label>
 </div></details><button id="create" class="primary">Create private room</button></form>
-<p class="muted">Siege is disabled until its rules are verified. Setup requires the local host's key.</p></section>
+<p class="muted">Siege is disabled until its rules are verified. Setup is available only to the host with the setup key.</p></section>
 </div>
-<div id="invite-box" hidden><strong id="invite-title">Invite the second player privately</strong><div>Room: <code id="invite-room"></code></div><div><span id="invite-role-label">White player token</span>: <code id="invite-token"></code></div><p class="muted">Share only with the intended role holder. This capability grants control of that side.</p><button id="hide-invite">Hide invitation</button></div>
+<div id="invite-box" hidden><strong id="invite-title">Invite the second player privately</strong><div>Room: <code id="invite-room"></code></div><div><span id="invite-role-label">White player token</span>: <code id="invite-token"></code></div><div class="row"><button id="copy-invite">Copy invitation</button></div><div id="own-invite" hidden><p>Save your own Blue token privately for reconnecting:</p><code id="own-invite-token"></code><div class="row"><button id="copy-own-invite">Copy my connection details</button></div></div><p class="muted">Share only the intended player’s invitation. Tokens grant control of that side; never post them publicly or put them in a URL. Hiding this card removes the displayed tokens.</p><span id="copy-status" role="status"></span><div class="row"><button id="hide-invite">Hide invitation</button></div></div>
 <details id="admin-panel" style="margin:12px 0;max-width:600px"><summary>Private room administration (setup key required)</summary>
 <section style="margin-top:6px"><form id="admin-form">
 <label>Setup key<input id="admin-key" type="password" autocomplete="off"></label>

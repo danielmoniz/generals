@@ -251,8 +251,22 @@ $('surrender').onclick=()=>{if(confirm('Surrender this match?'))send({kind:'surr
 $('zoom').onchange=()=>{document.documentElement.style.setProperty('--tile',$('zoom').value+'px');render()};
 for(const input of document.querySelectorAll('#overlay-controls input'))input.onchange=render;
 document.documentElement.style.setProperty('--tile',$('zoom').value+'px');
-$('hide-invite').onclick=()=>{$('invite-token').textContent='';$('invite-box').hidden=true};
-function showInvite(room,side,token,expiresAt){
+function clearInvite(){
+  $('invite-token').textContent='';$('own-invite-token').textContent='';$('own-invite').hidden=true;
+  $('copy-status').textContent='';$('invite-box').hidden=true;
+}
+$('hide-invite').onclick=clearInvite;
+async function copyInvitation(own=false){
+  const token=$(own?'own-invite-token':'invite-token').textContent;
+  if(!token)return;
+  const text='Generals\n'+location.origin+'/game\nRoom: '+$('invite-room').textContent+'\nPlayer token: '+token;
+  try{await navigator.clipboard.writeText(text);$('copy-status').textContent='Copied. Keep these details private.'}
+  catch{$('copy-status').textContent='Copy the room name and token manually.'}
+}
+$('copy-invite').onclick=()=>copyInvitation();$('copy-own-invite').onclick=()=>copyInvitation(true);
+function showInvite(room,side,token,expiresAt,ownToken){
+  clearInvite();
+  if(ownToken){$('own-invite-token').textContent=ownToken;$('own-invite').hidden=false;}
   $('invite-title').textContent='Private '+(side===0?'Blue':'White')+' player invitation';
   $('invite-role-label').textContent=(side===0?'Blue':'White')+' player token'+(Number.isFinite(expiresAt)?' (expires '+new Date(expiresAt).toLocaleString()+')':'');
   $('invite-room').textContent=room;$('invite-token').textContent=token;$('invite-box').hidden=false;
@@ -278,7 +292,7 @@ async function admin(action){
       showInvite(room,side,result.token,result.expiresAt);
       $('admin-result').textContent='Replacement token created. Share it privately.';
     }else{
-      if($('invite-room').textContent===room&&action!=='cleanup'){$('invite-token').textContent='';$('invite-box').hidden=true}
+      if($('invite-room').textContent===room&&action!=='cleanup'){clearInvite()}
       $('admin-result').textContent=action==='revoke'?'Player token revoked.':action==='delete'?'Room deleted.':'Expired rooms cleaned.';
     }
     $('admin-result').dataset.result=action;
@@ -304,7 +318,7 @@ $('create-form').onsubmit=async e=>{
     if(!response.ok)throw Error(result.error||'Unable to create room');
     if(typeof result.room!=='string'||!Array.isArray(result.tokens)||result.tokens.length!==2)throw Error('Unexpected room response');
     $('room').value=result.room;$('token').value=result.tokens[0];
-    showInvite(result.room,1,result.tokens[1]);$('admin-room').value=result.room;
+    showInvite(result.room,1,result.tokens[1],undefined,result.tokens[0]);$('admin-room').value=result.room;
     $('setup-key').value='';connect();
   }catch(error){$('error').textContent=messageFor(error.message)}finally{$('create').disabled=false}
 };

@@ -7,7 +7,7 @@ import {loadPolicy,clock,originAllowed,mapAllowed,utf8Length,tokenPattern} from 
 
 // Dynamic rooms are a local/private setup prototype. Only the Worker can invoke
 // setup/registry RPCs; those methods are never exposed as public routes.
-const reply=(value,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
+const reply=(value,status=200)=>Response.json(value,{status,headers:{'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'}});
 const roomName=request=>new URL(request.url).pathname.match(/^\/room\/([a-zA-Z0-9_-]{1,64})$/)?.[1];
 const dynamicRoomName=room=>typeof room==='string'&&/^r_[a-f0-9]{32}$/.test(room);
 const registryName='__generals_lobby_registry__';
@@ -447,11 +447,21 @@ export default {
     try{policy=loadPolicy(env)}catch{return reply({error:'policy-invalid'},503)}
     if(!originAllowed(request,policy))return reply({error:'origin-denied'},403);
     if(new URL(request.url).pathname==='/health') return reply({status:'ok'});
-    const pathname=new URL(request.url).pathname;
-    if(pathname==='/game') return new Response(renderedPage,{headers:{
-      'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer',
-      'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self' ws: wss:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+    const url=new URL(request.url),pathname=url.pathname;
+    // No credentials or opaque parameters in application URLs, including the
+    // shell page itself. Cookies and authorization headers are separate.
+    if(url.search)return reply({error:'unauthorized'},401);
+    if(pathname==='/'||pathname==='/game'){
+      if(request.method!=='GET')return reply({error:'method'},405);
+      let page=renderedPage;
+      for(const size of policy.mapSizes.slice(policy.mapSizes.indexOf(policy.mapMax)+1))
+        page=page.replace(new RegExp('<option value="'+size+'"(?: selected)?>[^<]*</option>'),'');
+      if(policy.hosted)page=page.replace('<a id="diagnostic-link" href="/play">Diagnostic client</a>','').replace('id="room" value="local"','id="room" placeholder="Room name from invitation"');
+      return new Response(page,{headers:{
+      'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff',
+      'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self' "+(url.protocol==='https:'?'wss:':'ws:')+'//'+url.host+"; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"
     }});
+    }
     if(pathname==='/game-client.js')return new Response(renderedClient,{headers:{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-store'}});
     if(pathname.startsWith('/game-assets/')){
       const key=pathname.slice('/game-assets/'.length);
@@ -460,9 +470,6 @@ export default {
     }
     if(pathname==='/play'&&!policy.hosted) return new Response(playerPage,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
     try{
-      // Capability secrets are never accepted from URL parameters, even if
-      // the request also presents an otherwise valid credential.
-      if(new URL(request.url).search)return reply({error:'unauthorized'},401);
       if(pathname==='/rooms')return await createRoom(request,env,policy);
       if(pathname.startsWith('/rooms/'))return await adminRoom(request,env,policy,pathname);
       const room=roomName(request);

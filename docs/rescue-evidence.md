@@ -209,3 +209,19 @@ viewports rendered all 627 cells with internal map scrolling and no page
 overflow; explicit destination mode retained the actor when tapping a friendly
 occupied legal target, then accepted that move. Five accepted orders, 12
 original asset URLs, no errors.
+
+
+Integrated fourth-gate default suite: 13 native room tests passed, 4 optional
+workloads skipped. Final full rendered no-fire/fire wins (33/43 accepted,
+14/15 original asset URLs, 34/44 inactive private frames), queue/clear
+planning and admin/browser smoke passed with no page errors.
+
+Opt-in final small-map load: 105 commands and 21 turns complete with natural
+winner 1, 12 ignitions, 27 live rain/fire checkpoints, 118 hidden-unit
+exclusions. All final role frames match independent rule replay. Max frame
+108,691 bytes. Cold recovery at events 32/64/105: 7.9/10.2/13.3s plus
+3.2s runtime boot; p95 movement/unit action/end turn 833/650/1491ms.
+Medium benchmark above ran 76 commands/12 turns and exact recovery but
+exceeded its old test timeout; the final 76-command timeline replays with
+the current native compact and full chronology exactly (one local comparison
+12.1s compact, 12.9s full). No hosted latency or CPU claim.

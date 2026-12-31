@@ -1,0 +1,51 @@
+name: Generals rescue checks
+on:
+  push:
+    branches: ['rescue/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: generals-rescue-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  rules-and-room:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm ci
+      - run: npm ci --prefix prototype/room
+      - run: npm test
+      - run: npm run test:headless
+      - run: npm test --prefix prototype/room
+  rendered-browsers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm ci --prefix prototype/room
+      - run: npm run headless:build && node prototype/room/build-assets.cjs
+      - run: |
+          python3 -m venv /tmp/generals-ci
+          /tmp/generals-ci/bin/python -m pip install playwright==1.62.0
+          /tmp/generals-ci/bin/python -m playwright install --with-deps chromium
+      - run: |
+          /tmp/generals-ci/bin/python tools/rendered-browser-probe.py --fire both
+          /tmp/generals-ci/bin/python tools/rendered-browser-probe.py --planning
+          /tmp/generals-ci/bin/python tools/rendered-browser-probe.py --admin

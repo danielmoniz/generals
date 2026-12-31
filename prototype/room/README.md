@@ -16,7 +16,9 @@ tokens, and an ephemeral setup key (unless you supplied your own
 join room `local` with a different token in each browser, or use the setup
 key to create a room with your chosen factions, size, location and rules.
 The creator receives two scoped tokens exactly once; give White's token
-privately to the second player. Don't put tokens in a URL or post them publicly.
+privately to the second player. Copy Blue’s own connection details before
+hiding the invitation; each tester needs the same room name and their own
+token. Don't put tokens in a URL or post them publicly.
 Reconnect using the same room/token while the local runtime is running.
 The temporary local harness removes its DB on exit; the isolated persistence
 tests explicitly recreate the runtime using the same DB.
@@ -63,6 +65,12 @@ expensive 500-event local replay/load test:
 
 ```sh
 GENERALS_QA_LOAD=1 node --test generals-room-qa.test.mjs
+```
+
+For wider-map load (slow; run separately from other workloads):
+
+```sh
+GENERALS_QA_MAP_LOAD=1 GENERALS_QA_MAP_CASE=small node --test generals-room-load.test.mjs
 ```
 
 The former toy feasibility proof remains separately in `worker.mjs` /

@@ -37,3 +37,59 @@ readiness claim.
 Remaining product work: hosted idle hibernation and measured CPU/storage/latency,
 edge access, larger-map support, deeper battle reports and optional UI polish.
 Do not revisit incomplete Siege until the base is reliable.
+
+
+## Minimal authorized canary runbook
+
+**Approval gate:** Daniel must authorize a separate temporary private Worker and
+SQLite DO, and confirm the existing account's free limits. No domain changes,
+paid services, public URL sharing or production replacement.
+
+- Build the pinned rescue commit with `npm ci`, `npm run headless:build` and
+  `node prototype/room/build-assets.cjs`; verify local CI first. Use the example
+  Wrangler config only as a template. It disables workers.dev and preview URLs
+  by default and has no live setup key. Local bundling with Wrangler 4.177.0
+  and `deploy --dry-run --config wrangler.example.jsonc` passed (537 KiB
+  uncompressed, 154 KiB gzip); the legacy duplicate location default emits
+  a warning but the effective default is unchanged. No upload occurred.
+- Use a unique Worker name, one exact allowed workers.dev HTTPS origin, two
+  rooms, tiny maps and 180 events maximum. Before exposing the URL, set a
+  hostname-specific Access allow-list for Daniel and one tester. Cloudflare
+  explicitly states that [Worker-level Access does not support WebSocket
+  upgrades](https://developers.cloudflare.com/workers/configuration/cloudflare-access/#protect-one-worker);
+  use [hostname-based Access](https://developers.cloudflare.com/workers/configuration/cloudflare-access/#protect-a-specific-hostname-custom-domain-or-path)
+  instead. Disable all other hostnames/version URLs. If private access or free
+  plan limits cannot be verified, stop, rather than exposing an unauthenticated
+  game. This does not change account-wide Access settings.
+- After approval, configure a fresh randomly generated setup key via Wrangler
+  secret storage, expiry as an absolute epoch-millisecond variable, exact
+  origin and two-room quota. Never place the secret in the repository, command
+  text, URL or logs. Bind only the canary DO namespace. Verify anonymous access
+  is denied; verify approved users can reach the configured page and upgrade
+  to WSS. The setup key and per-role tokens remain independently required.
+- Verify two independent browser users complete an entire tiny match, recover
+  after idle and browser refresh, and cannot read or control the other role.
+  Re-test expired/revoked token, duplicate and wrong-turn messages, untouched
+  separate room. Watch dashboard request/error, DO duration, CPU, storage rows
+  and latency metrics (not token/header/body logging); compare to the actual
+  free-tier entitlement and stop on repeated errors, quota pressure or
+  sustained poor latency. Test a second match only if the first is healthy.
+- Record exact Worker version and rules hash. Rollback remains fail-closed:
+  stop new setup by expiring the key or disabling the canary route; finish or
+  explicitly retire its test rooms before any incompatible rules upgrade.
+  [Cloudflare rollback](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/)
+  does not guarantee recovery across incompatible DO schemas/migrations. Retain
+  the last compatible version and don't delete data/namespace as a rollback
+  shortcut. Cleanup and resource removal require an explicit final check.
+
+Local measurements: the completed 25×15 city-supply/fire match accepted 105
+commands across 21 turns, natural winner, exact independent role frames and
+three complete runtime recreations. Max private frame 108,691 bytes; cold
+replay+GET at event 105 13.3s (separate runtime boot 3.2s); action p95 833ms
+movement, 650ms unit action, 1.49s end turn. Medium 33×19 workload reached
+76 commands/12 turns with exact state and two earlier successful full
+reconnections; final diagnostic completed beyond its old six-minute test
+timeout, so it is not a green test case. Maximum private frame 153,660 bytes,
+final cold replay+GET 13.8s. Current exact medium compact replay was only
+~7% faster than chronology in one local run. This is why the initial hosted
+canary must be tiny and private, not advertised as robust larger-map hosting.

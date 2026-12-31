@@ -44,6 +44,10 @@ def run(seed,port,fire,screenshots=None,dynamic=False,planning=False,admin=False
                     page.locator('#status[data-seq]').wait_for()
                     room=page.locator('#invite-room').inner_text();tokens=[page.locator('#token').input_value(),page.locator('#invite-token').inner_text()]
                     assert tokens[0]!=tokens[1] and room!='local'
+                    assert page.locator('#own-invite-token').inner_text()==tokens[0]
+                    assert page.locator('#copy-invite').is_visible() and page.locator('#copy-own-invite').is_visible()
+                    page.locator('#hide-invite').click()
+                    assert not page.locator('#own-invite-token').inner_text() and not page.locator('#invite-token').inner_text()
                     initial=frame(page)
                     assert initial['view']['factions']==['aztecs','carthage']
                     assert initial['view']['overlays']['citySupplyEnabled']
