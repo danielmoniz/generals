@@ -60,6 +60,9 @@ def run(seed,limit,port):
                     view=page.evaluate('(side)=>PlayerAPI.observe(side)',side)
                     if view['winner'] is not None: break
                     assert view['side']==side and view['turn']==side
+                    inactive=pages[1-side].evaluate('(side)=>PlayerAPI.observe(side)',1-side)
+                    assert not inactive['actions'] and not inactive['enemies']
+                    assert all(not t['visible'] for column in inactive['terrain'] for t in column)
                     # Check private fields and absence of hidden enemy positions.
                     diagnostics=page.evaluate('''side=>{
                         const v=PlayerAPI.observe(side), pts=LineOfSight.getPointsInSight(side);

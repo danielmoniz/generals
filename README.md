@@ -27,6 +27,7 @@ python -m pip install playwright
 python -m playwright install chromium
 python tools/browser-sync-probe.py --seed 42 --turns 8
 python tools/browser-sync-probe.py --seed 42 --turns 14 --movement
+python tools/browser-sync-probe.py --seed 42 --turns 24 --stress --relay-delay-ms 150
 # Alternatively: CHROMIUM_PATH=/path/to/chromium python tools/browser-sync-probe.py
 ```
 

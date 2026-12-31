@@ -53,7 +53,9 @@ var PlayerAPI = (function() {
     requireSide(side);
     // Use the player's existing line-of-sight knowledge. Never fall back to
     // the complete opponent roster if the corresponding cache is unavailable.
-    var sight=LineOfSight.getPointsInSight(side);
+    // Inactive players receive only own state and remembered terrain. A
+    // stale cached sight mask is not permission to reveal current enemies.
+    var sight=(Game.player===side && Game.turn===side) ? LineOfSight.getPointsInSight(side) : undefined;
     var visible = p => !Game.fog_of_war || visibleAt(sight,p);
     var terrain=Game.terrain.map(column=>column.map(t=>{
       var p=point(t);

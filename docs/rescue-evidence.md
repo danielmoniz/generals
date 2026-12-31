@@ -74,3 +74,21 @@ with nine hidden-enemy observations and no private-enemy field leak detected.
 IDs, extra claimed side and disabled Siege. The existing peer relay is still
 not an authentication boundary; the contract is a foundation for the native
 authoritative host, not an implementation of it.
+
+## Stress synchronization
+
+Seed 42, clock offsets of ±5 minutes and a 150ms test-only relay delay,
+visible-information movement with mixed unit actions and weather: no-fire
+23 matching immutable checkpoints / 14 RNG draws; fire 23 / 50. Both
+natural victories. Fire case had one ignition, five affected tiles and
+a real contact/battle at half-turn 3.5 against three enemies hidden before
+the decision. Rain and wind exercised. Checkpoints include supplies,
+movement queues, actions and battles. Additional seeds 7 and 99 both ended
+in natural victories with/without fire (15/19 and 23/15 matching checkpoints). The historic
+divergence still has not been reproduced; no RNG ordering fix was warranted.
+
+Inactive JSON clients no longer get live enemies or transient terrain fields
+through stale visibility caches; a browser probe rechecked the natural
+victory, across seven decision turns, 33 commands and 9 hidden-enemy
+observations, with no errors. This is deliberately conservative pending
+round-by-round authoritative knowledge modelling.
