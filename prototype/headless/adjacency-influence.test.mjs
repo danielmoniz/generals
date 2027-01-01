@@ -89,3 +89,15 @@ test('an already-engaged army lets an unrelated, non-adjacent unit cross the per
   end(m,0);
   assert.deepEqual(m.snapshot().units.find(u=>u.id===id).at,{x:8,y:3});
 });
+
+test('fog does not disclose a hidden perimeter in preview, but movement encounters it at execution',()=>{
+  const m=createMatch(seed,{...options,fog_of_war:true},runtime);nearEnemy(m);
+  assert.deepEqual(m.observe(0).enemies,[]);
+  order(m,'planMove',12,2);order(m,'queueMove',11,2);
+  const p=unit(m);
+  assert.deepEqual(p.plannedThisTurn.at(-1),{x:11,y:2});
+  assert(p.plannedTurns.every(t=>t.turn===1));
+  assert.deepEqual(m.observe(0).enemies,[]);
+  end(m,0);
+  assert.deepEqual(m.snapshot().units.find(u=>u.id===id).at,{x:12,y:2});
+});
