@@ -173,4 +173,4 @@
   }
   // Private internal diagnostics and trusted replay data; do not return this
   // object or compact payloads to a client.
-  return {observe,perform,snapshot,trace,log,completedTurns,applyCompletedTurn,get compactFailure(){return compactFailure;}};
+  return {exportDomainCheckpoint,importDomainCheckpoint,observe,perform,snapshot,trace,log,completedTurns,applyCompletedTurn,get compactFailure(){return compactFailure;}};

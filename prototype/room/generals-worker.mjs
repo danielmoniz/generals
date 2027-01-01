@@ -176,7 +176,7 @@ export class GeneralsRoom extends DurableObject {
     this.sql=ctx.storage.sql;
     this.sql.exec('CREATE TABLE IF NOT EXISTS metadata (id INTEGER PRIMARY KEY, seed INTEGER NOT NULL, options TEXT NOT NULL, rules_hash TEXT NOT NULL, room_name TEXT, expires_at INTEGER NOT NULL DEFAULT 0)');
     this.sql.exec('CREATE TABLE IF NOT EXISTS events (seq INTEGER PRIMARY KEY, side INTEGER NOT NULL, command TEXT NOT NULL)');
-    ensureReplaySchema(this.sql);
+    ensureReplaySchema(this.sql,this.env);
     this.sql.exec('CREATE TABLE IF NOT EXISTS members (side INTEGER PRIMARY KEY CHECK(side IN (0,1)), token_hash TEXT NOT NULL UNIQUE, expires_at INTEGER NOT NULL DEFAULT 0, generation INTEGER NOT NULL DEFAULT 0, revoked INTEGER NOT NULL DEFAULT 0)');
     this.sql.exec('CREATE TABLE IF NOT EXISTS room_registry (room TEXT PRIMARY KEY, active INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL DEFAULT 0, expires_at INTEGER NOT NULL DEFAULT 0, pending_until INTEGER NOT NULL DEFAULT 0)');
     this.sql.exec('CREATE TABLE IF NOT EXISTS room_tombstone (id INTEGER PRIMARY KEY CHECK(id=1))');
@@ -296,6 +296,8 @@ export class GeneralsRoom extends DurableObject {
       // is integrated; delete it too without removing the resurrection guard.
       if(this.sql.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='turn_checkpoints'").toArray().length)
         this.sql.exec('DELETE FROM turn_checkpoints');
+      if(this.sql.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='state_checkpoints'").toArray().length)
+        this.sql.exec('DELETE FROM state_checkpoints');
     });
     this.cached=null;
     for(const peer of this.ctx.getWebSockets())this.closeSocket(peer,'room-expired-or-deleted');

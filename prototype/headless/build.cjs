@@ -8,8 +8,11 @@ const source = name => fs.readFileSync(path.join(publicDir, name), 'utf8');
 const craftySource = source('lib/crafty.js');
 const startCore = '9:[function(require,module,exports){';
 const endCore = '},{"./version":28}],10:[function(require,module,exports){';
-const core = craftySource.split(startCore)[1]?.split(endCore)[0];
-if (!core) throw new Error('Unexpected Crafty bundle; update core extraction');
+let core = craftySource.split(startCore)[1]?.split(endCore)[0];
+if (!core || core.split('module.exports = Crafty;').length!==2) throw new Error('Unexpected Crafty bundle; update core extraction');
+// Only the headless adapter exposes the deterministic allocator. Constructors
+// and event registrations still run through Crafty's normal component API.
+core=core.replace('module.exports = Crafty;','Crafty.domainCounter=function(value){if(value!==undefined)GUID=value;return GUID;};\nmodule.exports = Crafty;');
 const files = [
   'lib/perlin.js','lib/astar.js','data/locations.js','data/factions.js',
   'data/instructions.js','src/entity.js','src/component.js','src/action.js',
@@ -47,6 +50,7 @@ for (const file of files) {
   if(file==='src/components/battle.js')code=code.replace('this.BattleData =','window.BattleData =');
   parts.push('// Source: '+file+'\n'+code);
 }
+parts.push(fs.readFileSync(path.join(__dirname,'domain-checkpoint.js'),'utf8'));
 parts.push(fs.readFileSync(path.join(__dirname,'match-interface.js'),'utf8'));
 parts.push('}\nexport function restoreMatch(seed,options,log,runtimeOptions){const m=createMatch(seed,options,runtimeOptions);for(const {side,command} of log)m.perform(side,command);return m;}');
 parts.push(`
@@ -59,6 +63,17 @@ export function restoreCompactMatch(seed,options,log,completedTurns,runtimeOptio
     offset=record.throughSeq;
   }
   for(const {side,command} of log.slice(offset))match.perform(side,command);
+  return match;
+}`);
+parts.push(`
+export function restoreDomainMatch(seed,options,log,completedTurns,checkpoint,runtimeOptions){
+  const match=createMatch(seed,options,runtimeOptions);
+  const through=checkpoint.throughSeq;
+  if(!Number.isSafeInteger(through)||through<=0||through>log.length)throw Error('domain-sequence');
+  const prefix=completedTurns.filter(r=>r.throughSeq<=through);
+  if(!prefix.length||prefix.at(-1).throughSeq!==through)throw Error('domain-compact-prefix');
+  match.importDomainCheckpoint(checkpoint,log.slice(0,through),prefix);
+  for(const {side,command} of log.slice(through))match.perform(side,command);
   return match;
 }`);
 var sourceText=parts.join('\n;\n')+'\n';

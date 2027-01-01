@@ -1,10 +1,18 @@
 // Durable storage adapter. The chronological, validated event log is always
 // authoritative. Compact records are a bounded derived replay index.
-import {createMatch,restoreMatch,restoreCompactMatch} from '../headless/generated.mjs';
+import {createMatch,restoreMatch,restoreCompactMatch,restoreDomainMatch,RULES_HASH} from '../headless/generated.mjs';
 const MAX_CHECKPOINT_BYTES=262144,MAX_CHECKPOINT_TOTAL=2097152;
+const MAX_DOMAIN_BYTES=786432,DOMAIN_EVENT_CADENCE=10;
+// Local benchmark override only, to measure the every-turn trade-off.
+const domainCadence=env=>env.GENERALS_DOMAIN_CADENCE==='1'?1:DOMAIN_EVENT_CADENCE;
+// Opt-in is explicitly local-only; hosted use requires a separate change and review.
+const domainEnabled=env=>env.GENERALS_DOMAIN_CHECKPOINTS==='1'&&env.GENERALS_HOSTED!=='1'&&env.GENERALS_COMPACT_TURNS!=='0';
+// Accidental-corruption detection for internal derived data, not an auth boundary.
+function digest(text){let a=2166136261,b=0x9e3779b9;for(let i=0;i<text.length;i++){const n=text.charCodeAt(i);a=Math.imul(a^n,16777619);b=Math.imul(b^n,2246822519);}return text.length+':'+(a>>>0).toString(16)+':'+(b>>>0).toString(16);}
 const bytes=text=>new TextEncoder().encode(text).byteLength;
-export function ensureReplaySchema(sql) {
+export function ensureReplaySchema(sql,env) {
   sql.exec('CREATE TABLE IF NOT EXISTS turn_checkpoints (through_seq INTEGER PRIMARY KEY, record TEXT NOT NULL)');
+  if(env&&domainEnabled(env))sql.exec('CREATE TABLE IF NOT EXISTS state_checkpoints (through_seq INTEGER PRIMARY KEY, version INTEGER NOT NULL, rules_hash TEXT NOT NULL, record TEXT NOT NULL, record_digest TEXT NOT NULL, prefix_digest TEXT NOT NULL, compact_digest TEXT NOT NULL)');
 }
 export function replayOptions(env) {
   return {recordTrace:false,compactTurns:env.GENERALS_COMPACT_TURNS!=='0'};
@@ -36,11 +44,27 @@ export function loadPersistedRuntime(ctx,sql,env,seed,options){
         if(record.throughSeq!==row.through_seq)throw Error('invalid-compact-turn');
         return record;
       });
-      runtime=restoreCompactMatch(seed,options,log,records,optionsForRuntime);
+      if(domainEnabled(env)){
+        const cp=sql.exec('SELECT * FROM state_checkpoints ORDER BY through_seq DESC LIMIT 1').toArray()[0];
+        if(cp){
+          try{
+            if(cp.version!==1||cp.rules_hash!==RULES_HASH||!Number.isSafeInteger(cp.through_seq)||cp.through_seq<1||cp.through_seq>log.length||bytes(cp.record)>MAX_DOMAIN_BYTES||digest(cp.record)!==cp.record_digest||digest(JSON.stringify(log.slice(0,cp.through_seq)))!==cp.prefix_digest||digest(JSON.stringify(records.filter(r=>r.throughSeq<=cp.through_seq)))!==cp.compact_digest)throw Error('invalid-domain-envelope');
+            const checkpoint=JSON.parse(cp.record);if(checkpoint.throughSeq!==cp.through_seq)throw Error('invalid-domain-sequence');
+            runtime=restoreDomainMatch(seed,options,log,records,checkpoint,optionsForRuntime);
+          }catch{
+            // Reject only this optional state checkpoint; compact chronology is
+            // still validated by the established replay implementation below.
+            console.warn('generals-domain-checkpoint-fallback');
+            sql.exec('DELETE FROM state_checkpoints');
+          }
+        }
+      }
+      if(!runtime)runtime=restoreCompactMatch(seed,options,log,records,optionsForRuntime);
     }catch{
       // The derived index may be bad; replay the complete authoritative log
       // under the exact pinned rules build, never use the partial runtime.
       console.warn('generals-compact-replay-fallback');
+      if(domainEnabled(env))sql.exec('DELETE FROM state_checkpoints');
       runtime=restoreMatch(seed,options,log,optionsForRuntime);
     }
   }else runtime=log.length?restoreMatch(seed,options,log,optionsForRuntime):createMatch(seed,options,optionsForRuntime);
@@ -70,5 +94,19 @@ export function persistAccepted(ctx,sql,env,match,side,command){
     // cannot create a gap that would be interpreted as an accepted turn.
     if(existing.count!==checkpoints.length-1||size>MAX_CHECKPOINT_BYTES||existing.bytes+size>MAX_CHECKPOINT_TOTAL)return;
     sql.exec('INSERT INTO turn_checkpoints VALUES (?,?)',seq,text);
+    if(domainEnabled(env)){
+      const previous=sql.exec('SELECT MAX(through_seq) AS seq FROM state_checkpoints').one().seq??0;
+      // Bound write work by accepted sequence and completed-turn boundaries.
+      // Keep at most one row; the original event and compact index remain.
+      if(seq-previous>=domainCadence(env)){
+        let checkpoint,record;
+        try{checkpoint=match.runtime.exportDomainCheckpoint();record=JSON.stringify(checkpoint);if(bytes(record)>MAX_DOMAIN_BYTES)throw Error('domain-size');}
+        catch{console.warn('generals-domain-checkpoint-skip');return;}
+        try{
+          sql.exec('DELETE FROM state_checkpoints');
+          sql.exec('INSERT INTO state_checkpoints VALUES (?,?,?,?,?,?,?)',seq,checkpoint.version,RULES_HASH,record,digest(record),digest(JSON.stringify(match.runtime.log)),digest(JSON.stringify(checkpoints)));
+        }catch{console.warn('generals-domain-checkpoint-write-skip');}
+      }
+    }
   });
 }
