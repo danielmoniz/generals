@@ -404,7 +404,9 @@ $('create-form').onsubmit=async e=>{
   }catch(error){$('error').textContent=messageFor(error.message)}finally{$('create').disabled=false}
 };
 document.addEventListener('keydown',e=>{
-  if(!frame||!connected||['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName)||document.activeElement?.isContentEditable)return;
+  const active=document.activeElement;
+  if(!frame||!connected||['SELECT','TEXTAREA'].includes(active?.tagName)||active?.isContentEditable||
+    (active?.tagName==='INPUT'&&!['checkbox','radio','button'].includes(active.type)))return;
   if(/^[1-9]$/.test(e.key)){const u=frame.view.own[Number(e.key)-1];if(u){e.preventDefault();selectUnit(u.id)}return}
   const overlayKeys={a:'overlay-sight',r:'overlay-units',m:'overlay-moves',g:'overlay-supply'};
   const overlay=overlayKeys[e.key.toLowerCase()];

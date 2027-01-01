@@ -48,12 +48,12 @@ def run(port):
                 def view():return page.evaluate('window.generalsFrame')
                 def unit():return next(u for u in view()['view']['own'] if u['id']==uid)
                 def tile(x,y):return page.locator(f'[data-x="{x}"][data-y="{y}"]')
-                page.evaluate("window.initialBoardTile=document.querySelector('.tile');window.routeDelay=2500")
+                page.evaluate("window.initialBoardTile=document.querySelector('.tile');window.routeDelay=5000")
                 tile(12,3).click(button='right')
                 assert tile(12,3).evaluate("e=>e.classList.contains('pending-target')")
                 assert view()['seq']==0 and not unit()['plannedPath']
                 assert page.evaluate("window.initialBoardTile===document.querySelector('.tile')")
-                # During the simulated 2.5-second pending command, selecting
+                # During the simulated 5-second pending command, selecting
                 # another army and inspecting terrain remain local. F cannot send while pending.
                 other=view()['view']['own'][1]
                 page.locator(f'[data-unit="{other["id"]}"]').click()
@@ -109,7 +109,23 @@ def run(port):
                     t=tile(x,y)
                     assert t.evaluate(f"e=>e.classList.contains('route-color-{(turn-1)%4+1}')")
                     assert t.evaluate("e=>e.classList.contains('planned-now')")== (turn==1)
-                print(json.dumps({'feedbackMs':feedback_ms,'delayedSendMs':2500,'currentTiles':page.locator('.planned-now').count(),'futureTiles':page.locator('.planned-later').count(),'staleRejected':True,'reconnect':True,'preservedMapNodes':True}),flush=True)
+                # Actual text entry must not dispatch an otherwise legal F.
+                action=next(a for a in view()['view']['actions'] if a['kind']=='unitAction' and a['action']=='start_fire')
+                page.locator(f'[data-unit="{action["unitId"]}"]').click()
+                page.locator('#admin-panel summary').click()
+                page.locator('#admin-room').fill('local')
+                page.locator('#admin-room').press('f')
+                assert page.locator('#admin-room').input_value()=='localf'
+                assert view()['seq']==4
+                page.locator('#admin-panel summary').click()
+                # Overlay checkbox focus was previously swallowed by the blanket
+                # INPUT key guard. F remains legal after the route ACK.
+                page.locator('#overlay-sight').focus()
+                page.keyboard.press('f')
+                for q in pages:q.locator('#status[data-seq="5"]').wait_for(timeout=90000)
+                assert 'F fire' in page.locator('#board-caption').inner_text()
+                assert 'Shift+F' not in page.locator('#board-caption').inner_text()
+                print(json.dumps({'feedbackMs':feedback_ms,'delayedSendMs':5000,'currentTiles':page.locator('.planned-now').count(),'futureTiles':page.locator('.planned-later').count(),'staleRejected':True,'reconnect':True,'preservedMapNodes':True}),flush=True)
                 for b in browsers:b.close()
         finally:
             server.terminate();server.wait(timeout=15)
