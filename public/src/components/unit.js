@@ -917,10 +917,14 @@ Crafty.c('Unit', {
   getMovementTurnPath: function(path, movement, target, start, ignore_sight) {
     var partial = Pathing.getPartialPath(path, movement);
     if (!partial || !partial.length) return false;
-    var stops = this.getStopPoints(target, start, ignore_sight);
-    // The original movement loop also checks the reachable end-of-turn target.
-    stops = stops.concat(this.getStopPoints(partial[partial.length - 1], start, ignore_sight));
-    Utility.removeDuplicatePoints(stops);
+    var end = partial[partial.length - 1];
+    // The original movement loop unions masks for final and reachable
+    // end-of-turn targets. If they differ, no ring can be exempted by both;
+    // the union is therefore the normal (no direct-target exemption) mask.
+    var context = Units.getMovementStopContext(this.side, start,
+      ignore_sight, ignore_sight ? this.visible_enemies : undefined);
+    var stops = Units.getMovementStopPoints(context,
+      end.x === target.x && end.y === target.y ? target : false);
     return Pathing.getPartialPath(path, movement, stops);
   },
 

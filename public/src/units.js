@@ -157,15 +157,21 @@ var Units = {
   },
 
   getMovementStopPoints: function(context, target) {
+    // Legal enumeration searches many target tiles against one immutable
+    // context. Only directly targeting a known ring's army changes the mask.
+    var direct = target && context.rings.some(ring =>
+      ring.visible && target.x === ring.at.x && target.y === ring.at.y);
+    if (!direct && context.defaultPoints) return context.defaultPoints;
     var result = context.stops.slice();
     var seen = new Set(result.map(p => p.x + ',' + p.y));
     for (var ring of context.rings) {
-      if (target && ring.visible && target.x === ring.at.x && target.y === ring.at.y) continue;
+      if (direct && ring.visible && target.x === ring.at.x && target.y === ring.at.y) continue;
       for (var p of ring.points) {
         var key = p.x + ',' + p.y;
         if (!seen.has(key)) { seen.add(key); result.push(p); }
       }
     }
+    if (!direct) context.defaultPoints = result;
     return result;
   },
 

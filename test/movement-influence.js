@@ -38,6 +38,14 @@ describe('Historical movement-only enemy influence', function () {
     enemies.push(make('f',1,3,5));visible=enemies.slice();Units.flushCaches();
     assert.deepEqual(get({x:0,y:3},{x:3,y:3}),['2,5','3,3','3,4','3,5','4,5']);
   });
+  it('reuses only the current start and sight context; direct attacks cannot poison ordinary target masks',function(){
+    const context=Units.getMovementStopContext(0,{x:0,y:3},false);
+    const ordinary=Units.getMovementStopPoints(context,{x:5,y:3});
+    assert.deepEqual(points(ordinary),['2,3','3,2','3,3','3,4','4,3']);
+    assert.deepEqual(points(Units.getMovementStopPoints(context,{x:3,y:3})),['3,3']);
+    assert.strictEqual(Units.getMovementStopPoints(context,{x:5,y:4}),ordinary);
+    assert.deepEqual(points(ordinary),['2,3','3,2','3,3','3,4','4,3']);
+  });
   it('an unseen target has no preview influence but retains execution influence; edge rings stay in bounds',function(){
     enemies=[make('e',1,0,0)];visible=[];Units.flushCaches();
     assert.deepEqual(get({x:3,y:0},{x:0,y:0}),[]);
