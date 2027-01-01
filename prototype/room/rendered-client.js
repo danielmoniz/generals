@@ -1,5 +1,5 @@
-// Projection-only renderer for the authoritative Generals protocol. No game
-// rules, RNG, pathfinding, or complete opponent state run in this client.
+// Projection-only renderer. It runs the shared deterministic known-state
+// route planner for presentation only; no combat, RNG or opponent state.
 const $=id=>document.getElementById(id);
 const assets='/game-assets/';
 const hostedOwner=document.documentElement.dataset.hostedOwner==='1';
@@ -10,7 +10,7 @@ const roads={
   spr_road_no_bottom:[2,1],spr_road_no_left:[3,1],spr_road_all:[0,2]
 };
 let ws=null,frame=null,selected=null,inspected=null,pending=false,connected=false,planningMode=false;
-let pendingRoute=null,boardKey=null,pendingOrder=null,pendingTimer=null,actionFeedback=null;
+let pendingRoute=null,boardKey=null,pendingOrder=null,pendingTimer=null,actionFeedback=null,orderCounter=0;
 function clearPending(){clearTimeout(pendingTimer);pendingTimer=null;pendingOrder=null;pendingRoute=null;pending=false;}
 const messages={
   'unauthorized':'The room or credential is invalid or expired.',
@@ -61,11 +61,16 @@ function ownSelected(){return frame?.view.own.find(u=>u.id===selected)}
 function canAct(){return connected&&!pending&&frame?.view.winner===null&&frame.view.turn===frame.view.side}
 function send(command){
   if(!frame||pending||!connected||ws?.readyState!==1)return;
-  pending=true;pendingOrder={seq:frame.seq,command,before:frame.view};actionFeedback=null;$('error').textContent='';
-  // A target marker acknowledges the click without inventing a route or
-  // altering units/visibility before an authoritative response.
+  pending=true;
+  const requestId=String(++orderCounter),unit=frame.view.own.find(u=>u.id===command.unitId);
+  let preview=null;
+  // This is a view-only overlay, never part of the transmitted order.
+  // If the known snapshot cannot produce a preview, fall back to normal
+  // authoritative confirmation rather than invent a path or block the order.
+  try{preview=RoutePlanner.preview(frame.view.planning,unit,command)}catch{}
+  pendingOrder={seq:frame.seq,requestId,command,before:frame.view,preview};actionFeedback=null;$('error').textContent='';
   pendingRoute=['move','planMove','queueMove'].includes(command.kind)?command.target:null;
-  try{ws.send(JSON.stringify({seq:frame.seq,command}));}catch{clearPending();$('error').textContent='Connection lost. Reconnect to check the latest state.';render();return}
+  try{ws.send(JSON.stringify({seq:frame.seq,command,requestId}));}catch{clearPending();$('error').textContent='Connection lost. Reconnect to check the latest state.';render();return}
   pendingTimer=setTimeout(()=>{if(pending)$('error').textContent='Still waiting for the server. Disconnect and rejoin to check whether the order was accepted; do not resend automatically.';},12000);
   render();
 }
@@ -151,12 +156,13 @@ function drawTile(v,x,y,overlays){
   b.oncontextmenu=e=>{e.preventDefault();target(x,y,e.shiftKey)};
   return b;
 }
-function decorateTile(b,moves,path,turns,selectedAt){
+function decorateTile(b,moves,path,turns,selectedAt,optimistic){
   const x=Number(b.dataset.x),y=Number(b.dataset.y),key=x+','+y;
   const hasMove=moves.has(key),planned=path.has(key),turn=turns.get(key),now=planned&&turn===1;
   const target=pendingOrder?.command.unitId===selected&&pendingRoute?.x===x&&pendingRoute?.y===y;
   b.classList.toggle('legal',hasMove);
   b.classList.toggle('planned',planned);
+  b.classList.toggle('optimistic-route',planned&&optimistic);
   b.classList.toggle('planned-now',now);
   b.classList.toggle('planned-later',planned&&!now);
   for(let i=1;i<=4;i++)b.classList.toggle('route-color-'+i,planned&&Number.isInteger(turn)&&(turn-1)%4+1===i);
@@ -168,7 +174,7 @@ function decorateTile(b,moves,path,turns,selectedAt){
   b.disabled=false;
   const title=b.dataset.baseTitle+(hasMove?' · legal move':'')+
     (now?' · planned this turn':planned?(turn?' · planned for turn '+turn:' · planned for later'):'')+
-    (target?' · awaiting server':'');
+    (planned&&optimistic?' · local preview awaiting server':'')+(target?' · awaiting server':'');
   b.title=title;b.setAttribute('aria-label',title);
 }
 function updateWill(v){
@@ -199,11 +205,13 @@ function render(){
   if(!connected||v.turn!==v.side||win!==null||!u)planningMode=false;
   const planner=$('plan-mode');planner.disabled=!canAct()||!u?.canPlan;planner.setAttribute('aria-pressed',String(planningMode));planner.textContent=planningMode?'Choosing destination — cancel':'Choose destination';
   const moves=new Map(actions.filter(a=>a.kind==='move').map(a=>[a.target.x+','+a.target.y,a]));
-  const path=new Set((u?.plannedPath||[]).map(p=>p.x+','+p.y));
+  const preview=pendingOrder?.seq===frame.seq&&pendingOrder.command.unitId===selected?pendingOrder.preview:null;
+  const displayed=preview||u;
+  const path=new Set((displayed?.plannedPath||[]).map(p=>p.x+','+p.y));
   const turns=new Map();
-  for(const p of u?.plannedTurns||[]){const key=p.x+','+p.y;if(!turns.has(key))turns.set(key,p.turn);}
+  for(const p of displayed?.plannedTurns||[]){const key=p.x+','+p.y;if(!turns.has(key))turns.set(key,p.turn);}
   // Older frames can still render first-turn vs future without speculation.
-  for(const p of u?.plannedThisTurn||[])turns.set(p.x+','+p.y,1);
+  for(const p of displayed?.plannedThisTurn||[])turns.set(p.x+','+p.y,1);
   const board=$('board');board.style.setProperty('--cols',v.size.width);
   $('layout').style.setProperty('--board-width',(v.size.width*Number($('zoom').value)+10)+'px');
   const projected=v.overlays||{},byPoint=items=>{
@@ -228,7 +236,7 @@ function render(){
     for(let y=0;y<v.size.height;y++)for(let x=0;x<v.size.width;x++)fragment.append(drawTile(v,x,y,overlays));
     board.replaceChildren(fragment);boardKey=key;
   }
-  for(const tile of board.children)decorateTile(tile,moves,path,turns,u?.at);
+  for(const tile of board.children)decorateTile(tile,moves,path,turns,u?.at,!!preview);
   $('unit-title').textContent=colors[v.side]+' army · '+(v.factions?.[v.side]?.replace(/^./,c=>c.toUpperCase())||'');
   $('units').replaceChildren();
   for(const [i,unit] of v.own.entries()){
@@ -244,7 +252,7 @@ function render(){
     for(const text of ['Active: '+u.active,'Injured: '+(u.injured??(u.quantity-u.active)),
       'Supply: '+u.supply+(u.maxSupply!==undefined?'/'+u.maxSupply:''),'Movement: '+Number(u.movement).toFixed(1)+'/'+u.maxMovement,
       'Dissent: '+Number(u.dissent||0).toFixed(2),u.battle?'In battle':'No battle',
-      u.plannedTarget?'Target: '+u.plannedTarget.x+','+u.plannedTarget.y:'No planned move'])stats.append(el('span',text));
+      displayed.plannedTarget?'Target: '+displayed.plannedTarget.x+','+displayed.plannedTarget.y:'No planned move'])stats.append(el('span',text));
     $('selected-info').append(stats);
   }
   $('tile-info').replaceChildren();$('tile-actions').replaceChildren();
@@ -309,10 +317,30 @@ function connect(){
   socket.onmessage=e=>{
     if(ws!==socket)return;
     const msg=JSON.parse(e.data);
-    if(msg.type==='state'&&frame&&msg.seq<=frame.seq)return;
-    const order=pendingOrder;clearPending();
-    if(msg.type==='state'){if(order){const feedback=reportOrder(order,msg);actionFeedback=feedback?{unitId:order.command.unitId,text:feedback}:null}frame=msg;connected=true;$('setup-grid').hidden=true;$('error').textContent='';if(!$('admin-room').value)$('admin-room').value=room}
-    else {
+    const order=pendingOrder,matched=!!order&&(msg.requestId===order.requestId);
+    if(msg.type==='state'){
+      // Only a correlated receipt can unlock an in-flight command. A new
+      // frame from another tab invalidates its local preview, but don't send
+      // another order until the original command is acknowledged/rejected.
+      const {requestId,...state}=msg;
+      const newer=!frame||state.seq>frame.seq;
+      if(newer){
+        if(order&&!matched&&state.seq>order.seq){order.preview=null;pendingRoute=null;}
+        frame=state;connected=true;$('setup-grid').hidden=true;$('error').textContent='';
+        if(!$('admin-room').value)$('admin-room').value=room;
+        actionFeedback=null;
+      }
+      if(matched){
+        const feedback=reportOrder(order,state);
+        clearPending();
+        if(feedback)actionFeedback={unitId:order.command.unitId,text:feedback};
+      }
+      if(!newer&&!matched)return;
+    }else{
+      // Legacy uncorrelated protocol errors (e.g. rate limit) are safe with a
+      // single in-flight request. Never clear a newer request for an older ID.
+      if(msg.requestId!==undefined&&!matched)return;
+      if(order)clearPending();
       $('error').textContent=messageFor(msg.error);
       if(['credential-expired-or-revoked','room-expired-or-deleted','room-deleted'].includes(msg.error)){
         connected=false;socket.close();$('setup-grid').hidden=false;$('connect').disabled=false;

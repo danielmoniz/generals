@@ -141,3 +141,36 @@ test('authoritative real match: two independent clients, fog, validation, restar
     await mf.dispose();await rm(persist,{recursive:true,force:true});
   }
 });
+
+test('optional private order receipt correlates concurrent commands, rejects supplied paths, and resynchronizes stale tabs',async()=>{
+  const persist=await mkdtemp(join(tmpdir(),'generals-order-id-'));const mf=runtime(persist);let a,b,other;
+  try{
+    a=await connect(mf,0);b=await connect(mf,0);other=await connect(mf,1);
+    const first=await a.receive();await b.receive();await other.receive();
+    const id=first.view.own[0].id;
+    const command={kind:'planMove',unitId:id,target:{x:12,y:3}};
+    a.send({seq:0,requestId:'1',command:{...command,plannedPath:[{x:14,y:2}]}});
+    assert.deepEqual(await a.receive(),{type:'error',error:'invalid-action',requestId:'1'});
+    a.send({seq:0,requestId:'2',command});
+    const accepted=await a.receive(),observed=await b.receive(),opponent=await other.receive();
+    assert.equal(accepted.requestId,'2');assert.equal(accepted.seq,1);
+    const {requestId,...frame}=accepted;
+    assert.deepEqual(frame,observed);assert(!('requestId' in opponent));
+    assert.equal(opponent.view.planning,null);
+    b.send({seq:0,requestId:'1',command:{kind:'planMove',unitId:id,target:{x:14,y:4}}});
+    assert.deepEqual(await b.receive(),observed);
+    assert.deepEqual(await b.receive(),{type:'error',error:'stale-seq',requestId:'1'});
+    b.ws.close();b=await connect(mf,0);assert.deepEqual(await b.receive(),observed);
+    const q={kind:'queueMove',unitId:id,target:{x:14,y:4}};
+    b.send({seq:1,requestId:'2',command:q});
+    const next=await b.receive();
+    assert.equal(next.requestId,'2');assert.equal(next.seq,2);
+    assert.deepEqual(next.view.own.find(u=>u.id===id).plannedPath.slice(0,observed.view.own.find(u=>u.id===id).plannedPath.length),
+      observed.view.own.find(u=>u.id===id).plannedPath);
+    const broadcast=await a.receive();assert(!('requestId' in broadcast));assert.equal(broadcast.seq,2);
+    assert(!('requestId' in await other.receive()));
+  }finally{
+    for(const client of [a,b,other])try{client?.ws.close()}catch{}
+    await mf.dispose();await rm(persist,{recursive:true,force:true});
+  }
+});

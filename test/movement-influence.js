@@ -4,7 +4,7 @@ const util = require('../public/src/utility');
 
 describe('Historical movement-only enemy influence', function () {
   let prior, enemies, friendly, visible;
-  const make = (id,side,x,y,battle=false) => ({id,side,battle,at:()=>({x,y})});
+  const make = (id,side,x,y,battle=false) => ({id,side,battle,alive:true,at:()=>({x,y})});
   const key = p => p.x+','+p.y;
   const points = xs => xs.map(key).sort();
   const get = (start,target,all=false) =>
@@ -14,11 +14,11 @@ describe('Historical movement-only enemy influence', function () {
     enemies=[make('e',1,3,3)];
     friendly=[make('a',0,0,3)];
     visible=enemies.slice();
-    global.Game={turn:0,map_grid:{width:6,height:6}};
+    global.Game={turn:0,fog_of_war:true,map_grid:{width:6,height:6},spotted:[{movement:[]}]};
     global.Entity={get:type=>type==='Unit'?[...friendly,...enemies]:[]};
-    global.LineOfSight={getEnemyUnitsInSight:()=>visible};
+    global.LineOfSight={getEnemyUnitsInSight:()=>visible,getPointsInSight:()=>{let points=[];for(let u of visible){let {x,y}=u.at();(points[x]||=[])[y]=true}return points}};
     global.Utility=util;
-    global.Query={getNonDestroyed:()=>[],getNonDestroyedFiresInSight:()=>[]};
+    global.Query={getNonDestroyed:()=>[],getNonDestroyedFiresInSight:()=>[],getSpottedFires:()=>[]};
     Units.flushCaches();
   });
   afterEach(function () {Object.assign(global,prior);Units.flushCaches();});

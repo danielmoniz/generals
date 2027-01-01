@@ -369,7 +369,10 @@ Crafty.c('Unit', {
     // will be reachable! Ensure that enemy units are highlighted if they 
     // can be reached.
     graph = this.getSpottedMovementGraph();
-    var enemy_units = LineOfSight.getEnemyUnitsInSight(this.side);
+    var sight=LineOfSight.getPointsInSight(this.side);
+    var enemy_units=Units.getEnemyUnits(this.side).filter(e=>{
+      var p=e.at();return e.alive&&(!Game.fog_of_war||!!(sight&&sight[p.x]&&sight[p.x][p.y]));
+    });
     //console.time('updatePossibleMoves - inside unit');
     this.addReachableEnemyUnitsToPoints(graph, possible_moves, this.at(), enemy_units, ignore_sight, movement);
     //console.timeEnd('updatePossibleMoves - inside unit');
@@ -878,33 +881,22 @@ Crafty.c('Unit', {
   // alter the unit's existing path on failure (especially for network input).
   // A legal-action listing may reuse one scratch graph for this own unit.
   // Only reuse it while no commands execute, never expose its node state.
-  makePlanningContext: function() {
-    var graph=this.getSpottedMovementGraph();
-    Supply.makeEntitiesUnreachable(graph.grid, Query.getSpottedFires(this.side));
-    return {graph:graph, stopContext:Units.getMovementStopContext(this.side,this.at(),false)};
+  getPlanningUnit: function() {
+    var retreatBlocks=[];
+    if(this.battle){
+      var battle=this.isBattlePresent();
+      retreatBlocks=battle.getRetreatConstraints(this.at()).getAdjacentBlockedSpaces(this.battle_side,Game.map_grid);
+    }
+    return {id:this.id,at:this.at(),movement:this.movement,maxMovement:this.max_movement,battle:!!this.battle,
+      plannedPath:this.move_target_path_list||[],retreatBlocks:retreatBlocks};
   },
-  planMovePath: function(target, queue_move, context) {
-    if (!target || !Number.isInteger(target.x) || !Number.isInteger(target.y) ||
-        target.x < 0 || target.y < 0 ||
-        target.x >= Game.map_grid.width || target.y >= Game.map_grid.height) return false;
-    if (target.x === this.at().x && target.y === this.at().y) return false;
-
-    var graph = context ? context.graph : this.getSpottedMovementGraph();
-    if (!context) Supply.makeEntitiesUnreachable(graph.grid, Query.getSpottedFires(this.side));
-
-    if (!this.updateTerrainGraphWithRetreatBlocks(graph, target)) return false;
-
-    var start_point = queue_move && this.move_target_path && this.move_target_path.length ?
-      this.move_target_path[this.move_target_path.length - 1] : this.at();
-    var start = graph.grid[start_point.x][start_point.y];
-    var end = graph.grid[target.x][target.y];
-    var stop_points = context && !queue_move ? Units.getMovementStopPoints(context.stopContext,end) : this.getStopPoints(end, start, false);
-    var movement = this.getMovementArray(this.movement);
-    var new_path = Game.pathfind.search(graph, start, end, movement, stop_points);
-
-    if (!new_path.length || !Pathing.getPartialPath(new_path, this.movement)) return false;
-    if (queue_move && this.move_target_path) return this.move_target_path.concat(new_path);
-    return new_path;
+  makePlanningContext: function(projection) {
+    var known=projection||Units.knownMovementProjection(this.side),unit=this.getPlanningUnit();
+    return {known:known,scratch:RoutePlanner.contextFor(known,unit)};
+  },
+  planMovePath: function(target,queue_move,context) {
+    var known=context?context.known:Units.knownMovementProjection(this.side);
+    return RoutePlanner.planNodes(known,this.getPlanningUnit(),target,!!queue_move,context&&context.scratch);
   },
 
   getMovementArray: function(movement) {
@@ -914,18 +906,10 @@ Crafty.c('Unit', {
     return movement;
   },
 
-  getMovementTurnPath: function(path, movement, target, start, ignore_sight) {
-    var partial = Pathing.getPartialPath(path, movement);
-    if (!partial || !partial.length) return false;
-    var end = partial[partial.length - 1];
-    // The original movement loop unions masks for final and reachable
-    // end-of-turn targets. If they differ, no ring can be exempted by both;
-    // the union is therefore the normal (no direct-target exemption) mask.
-    var context = Units.getMovementStopContext(this.side, start,
-      ignore_sight, ignore_sight ? this.visible_enemies : undefined);
-    var stops = Units.getMovementStopPoints(context,
-      end.x === target.x && end.y === target.y ? target : false);
-    return Pathing.getPartialPath(path, movement, stops);
+  getMovementTurnPath: function(path,movement,target,start,ignore_sight) {
+    var context=Units.getMovementStopContext(this.side,start,ignore_sight,
+      ignore_sight?this.visible_enemies:undefined);
+    return RoutePlanner.turnPath(path,movement,target,context);
   },
 
   colourMovementPath: function(path, this_movement, location) {

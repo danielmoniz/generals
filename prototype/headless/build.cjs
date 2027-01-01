@@ -16,7 +16,7 @@ core=core.replace('module.exports = Crafty;','Crafty.domainCounter=function(valu
 const files = [
   'lib/perlin.js','lib/astar.js','data/locations.js','data/factions.js',
   'data/instructions.js','src/entity.js','src/component.js','src/action.js',
-  'src/random.js','game.js','src/pathing.js','src/retreat_constraints.js',
+  'src/random.js','game.js','src/route_planner.js','src/pathing.js','src/retreat_constraints.js',
   'src/enemy_moves.js','src/map_creator.js','src/weather.js','src/utility.js',
   'src/gui.js','src/victory.js','src/dissent.js','src/query.js','src/stats.js',
   'src/line_of_sight_blocking.js','src/line_of_sight.js','src/supply.js',

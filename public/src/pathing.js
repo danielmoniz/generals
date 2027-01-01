@@ -9,32 +9,9 @@ Pathing = {
     return total_cost;
   },
 
-  getPartialPath: function(path, max_cost, stop_points) {
-    if (stop_points === undefined) stop_points = [];
-
-    var final_index = 0, cost = 0;
-    for (var i=0; i<path.length; i++) {
-      cost += path[i].getCost();
-      if (cost <= max_cost) {
-        final_index = i;
-        var end_pathing = false;
-        for (var j in stop_points) {
-          if (Utility.getDistance(path[i], stop_points[j]) == 0) {
-            end_pathing = true;
-            break;
-          }
-        }
-        if (end_pathing) break;
-      } else {
-        break;
-      }
-    }
-
-    var partial_path = path.slice(0, final_index + 1);
-    for (var i=0; i<partial_path.length; i++) {
-    }
-    if (final_index == 0 && this.totalCost(partial_path) > max_cost) return false;
-    return partial_path;
+  getPartialPath: function(path,max_cost,stop_points) {
+    return (typeof require !== 'undefined' ? require('./route_planner') : RoutePlanner)
+      .partialPath(path,max_cost,stop_points);
   },
 
   makeMovementPath: function(x, y, remaining, highlight) {

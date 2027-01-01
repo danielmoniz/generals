@@ -420,18 +420,26 @@ export class GeneralsRoom extends DurableObject {
     const attachment=ws.deserializeAttachment();
     if(!this.attachmentAllowed(attachment)){this.closeSocket(ws,this.socketDeniedReason(attachment));return;}
     const {side}=attachment;
-    const reject=error=>ws.send(JSON.stringify({type:'error',error}));
+    let requestId;
+    const reject=error=>ws.send(JSON.stringify({type:'error',error,...requestId!==undefined?{requestId}:{}}));
     if(!this.takeRate('action-'+side,attachment.fixture?1000:this.policy.actionRate,this.now()))return reject('rate-limit');
     if(typeof message!=='string'||message.length>4096||utf8Length(message)>4096) return reject('malformed');
     let input;
     try{input=JSON.parse(message)}catch{return reject('malformed')}
+    if(input&&typeof input==='object'&&Object.hasOwn(input,'requestId')){
+      if(typeof input.requestId!=='string'||!/^\d{1,15}$/.test(input.requestId))return reject('invalid-command');
+      requestId=input.requestId;
+    }
     if(!input||Array.isArray(input)||typeof input!=='object'||
-       Object.keys(input).sort().join(',')!=='command,seq'||
+       Object.keys(input).sort().join(',')!==(requestId===undefined?'command,seq':'command,requestId,seq')||
        !Number.isSafeInteger(input.seq)||!input.command||typeof input.command!=='object') return reject('invalid-command');
     let match;
     try{
       match=this.match();
-      if(input.seq!==match.seq)return reject('stale-seq');
+      if(input.seq!==match.seq){
+        if(requestId!==undefined)ws.send(this.serializeFrame(this.frame(side)));
+        return reject('stale-seq');
+      }
       if(match.seq>=this.policy.eventLimit)return reject('prototype-event-limit');
       // Only actual existing game rules and player's exposed legal actions are accepted.
       match.runtime.perform(side,input.command);
@@ -440,7 +448,8 @@ export class GeneralsRoom extends DurableObject {
       match.views.clear();
       // Reject an oversized outcome before persistence; replay restores the
       // prior state if the speculative rules mutation cannot be committed.
-      for(const role of [0,1])this.serializeFrame(this.frame(role));
+      for(const role of [0,1]){const frame=this.frame(role);
+        this.serializeFrame(role===side&&requestId!==undefined?{...frame,requestId}:frame);}
       // No await between decision, persistence and broadcast.
       persistAccepted(this.ctx,this.sql,this.env,match,side,input.command,this.hostedCheckpointRoom());
     }catch(error){
@@ -453,7 +462,8 @@ export class GeneralsRoom extends DurableObject {
     for(const peer of this.ctx.getWebSockets()){
       const permission=peer.deserializeAttachment();
       if(!this.attachmentAllowed(permission)){this.closeSocket(peer,this.socketDeniedReason(permission));continue;}
-      try{peer.send(this.serializeFrame(this.frame(permission.side)))}catch{}
+      try{const frame=this.frame(permission.side);
+        peer.send(this.serializeFrame(peer===ws&&requestId!==undefined?{...frame,requestId}:frame));}catch{}
     }
   }
   webSocketClose(ws,code,reason){

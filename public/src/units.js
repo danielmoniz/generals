@@ -1,4 +1,5 @@
 
+var MovementRoute = typeof require !== 'undefined' ? require('./route_planner') : RoutePlanner;
 var Units = {
 
   flushCaches: function() {
@@ -139,40 +140,36 @@ var Units = {
   // occupied-cell/fire/siege helper above. Build only from visible units when
   // planning; the authoritative move may encounter an unseen army.
   getMovementStopContext: function(side, start, ignore_sight, visible_enemies) {
-    var stops = this.getStopPointsForSide(side, ignore_sight);
-    var enemies = ignore_sight ? this.getEnemyUnits(side) : this.getVisibleEnemyUnits(side);
-    var visible = new Set((visible_enemies || this.getVisibleEnemyUnits(side)).map(e => e.id));
-    var friendly = new Set(this.getFriendlyUnits(side).map(e => {
-      var point = e.at(); return point.x + ',' + point.y;
-    }));
-    var rings = [];
-    for (var enemy of enemies) {
-      var at = enemy.at();
-      if (enemy.battle || Utility.getDistance(start, at) <= 1) continue;
-      var points = Utility.getAdjacentPoints(at, Game.map_grid)
-        .filter(p => !friendly.has(p.x + ',' + p.y));
-      rings.push({at:at, visible:visible.has(enemy.id), points:points});
+    if(!ignore_sight){
+      var known=this.knownMovementProjection(side);
+      return MovementRoute.influenceContext(known.stops,known.enemies,known.friendly,start,known.size);
     }
-    return {stops:stops, rings:rings};
+    var stops=this.getStopPointsForSide(side,ignore_sight);
+    var visible=new Set((visible_enemies||this.getVisibleEnemyUnits(side)).map(e=>e.id));
+    var enemies=this.getEnemyUnits(side).map(e=>({at:e.at(),battle:!!e.battle,visible:visible.has(e.id)}));
+    return MovementRoute.influenceContext(stops,enemies,this.getFriendlyUnits(side).map(e=>e.at()),start,Game.map_grid);
   },
 
-  getMovementStopPoints: function(context, target) {
-    // Legal enumeration searches many target tiles against one immutable
-    // context. Only directly targeting a known ring's army changes the mask.
-    var direct = target && context.rings.some(ring =>
-      ring.visible && target.x === ring.at.x && target.y === ring.at.y);
-    if (!direct && context.defaultPoints) return context.defaultPoints;
-    var result = context.stops.slice();
-    var seen = new Set(result.map(p => p.x + ',' + p.y));
-    for (var ring of context.rings) {
-      if (direct && ring.visible && target.x === ring.at.x && target.y === ring.at.y) continue;
-      for (var p of ring.points) {
-        var key = p.x + ',' + p.y;
-        if (!seen.has(key)) { seen.add(key); result.push(p); }
-      }
+  getMovementStopPoints: function(context,target){return MovementRoute.stopPoints(context,target);},
+
+  // Only remembered terrain/fires and presently visible living enemies are
+  // authorized for preview. Never use the full engine movement graph or the
+  // legacy sight helper's fallback-to-all-enemies when sight is absent.
+  knownMovementProjection: function(side) {
+    var sight=LineOfSight.getPointsInSight(side);
+    var visible=p=>!Game.fog_of_war||!!(sight&&sight[p.x]&&sight[p.x][p.y]);
+    var enemies=this.getEnemyUnits(side).filter(e=>e.alive&&visible(e.at()))
+      .map(e=>({at:e.at(),battle:!!e.battle,visible:true}));
+    var stops=enemies.map(e=>e.at);
+    for(var fire of Query.getNonDestroyedFiresInSight(side))if(visible(fire.at()))stops.push(fire.at());
+    // Siege is disabled in authoritative rooms; retain legacy engine support.
+    for(var siege of Entity.get('Siege'))if(siege.sieging_side!==side&&visible(siege.at())){
+      stops.push(siege.at());for(var tile of siege.affected_tiles)if(visible(tile.at()))stops.push(tile.at());
     }
-    if (!direct) context.defaultPoints = result;
-    return result;
+    Utility.removeDuplicatePoints(stops);
+    return {size:{width:Game.map_grid.width,height:Game.map_grid.height},
+      weights:Game.spotted[side].movement,fires:Query.getSpottedFires(side).map(f=>f.at()),
+      friendly:this.getFriendlyUnits(side).map(e=>e.at()),enemies:enemies,stops:stops};
   },
 
   removeUnitFromList: function(unit_id, units) {

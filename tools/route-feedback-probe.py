@@ -8,15 +8,17 @@ ROOT=Path(__file__).resolve().parents[1]
 INSTRUMENT="""(() => {
   const send=WebSocket.prototype.send;
   window.routeDelay=0;window.staleNext=false;window.routeSends=0;
-  window.routeTiming={};
+  window.routeTiming={};window.routeClickStart=undefined;
+  document.addEventListener('contextmenu',()=>{window.routeClickStart=performance.now()},true);
   new MutationObserver(()=>{
-    if(window.routeTiming.start!==undefined&&window.routeTiming.marker===undefined&&document.querySelector('.pending-target'))window.routeTiming.marker=performance.now()
+    if(window.routeTiming.start!==undefined&&window.routeTiming.marker===undefined&&document.querySelector('.pending-target'))window.routeTiming.marker=performance.now();
+    if(window.routeTiming.start!==undefined&&window.routeTiming.colored===undefined&&document.querySelector('.optimistic-route.route-color-1'))window.routeTiming.colored=performance.now()
   }).observe(document,{childList:true,subtree:true,attributes:true});
   WebSocket.prototype.send=function(data){
     window.routeSends++;const msg=JSON.parse(data);
     if(window.staleNext){window.staleNext=false;msg.seq-=1;}
     const payload=JSON.stringify(msg),socket=this;
-    window.routeTiming={start:performance.now()};
+    window.routeTiming={start:window.routeClickStart??performance.now()};window.routeClickStart=undefined;
     const transmit=()=>{if(socket.readyState===1){window.routeTiming.wire=performance.now();send.call(socket,payload)}};
     if(window.routeDelay)setTimeout(transmit,window.routeDelay);
     else transmit();
@@ -52,6 +54,13 @@ def run(port):
                 tile(12,3).click(button='right')
                 assert tile(12,3).evaluate("e=>e.classList.contains('pending-target')")
                 assert view()['seq']==0 and not unit()['plannedPath']
+                # Actual colored route, not merely a pending target, appears
+                # while the server has not received the delayed command.
+                assert page.locator('.optimistic-route.route-color-1').count()>0
+                assert page.locator('.optimistic-route.route-color-2').count()>0
+                def colors():
+                    return page.locator('.tile.planned').evaluate_all("(tiles)=>tiles.map(t=>[t.dataset.x,t.dataset.y,...[...t.classList].filter(c=>c.startsWith('route-color-'))]).sort()")
+                optimistic=colors()
                 assert page.evaluate("window.initialBoardTile===document.querySelector('.tile')")
                 # During the simulated 5-second pending command, selecting
                 # another army and inspecting terrain remain local. F cannot send while pending.
@@ -60,6 +69,7 @@ def run(port):
                 assert page.locator(f'[data-unit="{other["id"]}"]').evaluate("e=>e.classList.contains('selected')")
                 assert page.locator(f'[data-unit="{uid}"]').evaluate("e=>e.classList.contains('pending-unit')")
                 assert page.locator('.pending-target').count()==0
+                assert page.locator('.optimistic-route').count()==0
                 # Context menu is prevented even when orders are locked.
                 assert tile(12,3).evaluate("e=>{const ev=new MouseEvent('contextmenu',{bubbles:true,cancelable:true});e.dispatchEvent(ev);return ev.defaultPrevented}")
                 tile(12,3).click()
@@ -68,11 +78,15 @@ def run(port):
                 assert page.evaluate('window.routeSends')==1 and view()['seq']==0
                 page.locator(f'[data-unit="{uid}"]').click()
                 assert tile(12,3).evaluate("e=>e.classList.contains('pending-target')")
+                assert colors()==optimistic
                 for q in pages:q.locator('#status[data-seq="1"]').wait_for(timeout=90000)
                 assert page.locator('.pending-target').count()==0
                 timing=page.evaluate('window.routeTiming')
-                assert timing['start']<=timing['marker']<timing['wire'],timing
+                assert timing['start']<=timing['colored']<timing['wire'],timing
                 feedback_ms=round(timing['marker']-timing['start'],2)
+                colored_ms=round(timing['colored']-timing['start'],2)
+                assert colored_ms<300, timing
+                assert colors()==optimistic and page.locator('.optimistic-route').count()==0
                 assert page.evaluate("window.initialBoardTile===document.querySelector('.tile')")
                 u=unit();assert 0<len(u['plannedThisTurn'])<len(u['plannedPath'])
                 assert u['plannedThisTurn']==u['plannedPath'][:len(u['plannedThisTurn'])]
@@ -86,16 +100,22 @@ def run(port):
                 assert tile(14,4).evaluate("e=>e.classList.contains('pending-target')")
                 page.locator('#error').filter(has_text='The match changed').wait_for(timeout=90000)
                 assert page.locator('.pending-target').count()==0 and view()['seq']==1
-                assert unit()['plannedPath']==prior
+                assert unit()['plannedPath']==prior and page.locator('.optimistic-route').count()==0
+                assert colors()==optimistic
                 # Reconnect receives a fresh authoritative frame, not a stale
                 # local estimate. Then an ordinary edit is again accepted.
                 page.locator('#disconnect').click()
                 page.locator('#join-form').wait_for();connect(0)
                 assert view()['seq']==1 and unit()['plannedPath']==prior
                 page.locator(f'[data-unit="{uid}"]').click()
+                page.evaluate("window.routeDelay=1000")
                 tile(14,4).click(button='right',modifiers=['Shift'])
+                assert page.locator('.optimistic-route').count()>0 and view()['seq']==1
+                queued=colors()
                 for q in pages:q.locator('#status[data-seq="2"]').wait_for(timeout=90000)
                 assert unit()['plannedPath'][:len(prior)]==prior
+                assert colors()==queued and page.locator('.optimistic-route').count()==0
+                page.evaluate("window.routeDelay=0")
                 assert page.locator('.pending-target').count()==0
                 tile(2,2).click(button='right',modifiers=['Shift'])
                 for q in pages:q.locator('#status[data-seq="3"]').wait_for(timeout=90000)
@@ -125,7 +145,35 @@ def run(port):
                 for q in pages:q.locator('#status[data-seq="5"]').wait_for(timeout=90000)
                 assert 'F fire' in page.locator('#board-caption').inner_text()
                 assert 'Shift+F' not in page.locator('#board-caption').inner_text()
-                print(json.dumps({'feedbackMs':feedback_ms,'delayedSendMs':5000,'currentTiles':page.locator('.planned-now').count(),'futureTiles':page.locator('.planned-later').count(),'staleRejected':True,'reconnect':True,'preservedMapNodes':True}),flush=True)
+                # A real same-role competing tab wins this revision while the
+                # first tab's command is delayed. Its authoritative path must
+                # replace the preview immediately, with no unlock/resend until
+                # the first tab's own correlated stale receipt arrives.
+                third=browsers[1].new_page(viewport={'width':1300,'height':850})
+                third.goto(url+'/game')
+                third.locator('#room').fill('local')
+                third.locator('#token').fill(fixture['tokens'][0])
+                third.locator('#connect').click()
+                third.locator('#status[data-seq="5"]').wait_for(timeout=90000)
+                page.locator(f'[data-unit="{uid}"]').click()
+                page.evaluate("window.routeDelay=5000")
+                sends_before=page.evaluate('window.routeSends')
+                tile(12,3).click(button='right')
+                assert page.locator('.optimistic-route').count()>0
+                third.locator(f'[data-unit="{uid}"]').click()
+                third.locator('.tile[data-x="2"][data-y="2"]').click(button='right')
+                for q in pages+[third]:q.locator('#status[data-seq="6"]').wait_for(timeout=90000)
+                assert page.locator('.optimistic-route').count()==0
+                assert page.locator(f'[data-unit="{uid}"]').evaluate("e=>e.classList.contains('pending-unit')")
+                assert unit()['plannedTarget']=={'x':2,'y':2}
+                tile(14,4).click(button='right')
+                assert page.evaluate('window.routeSends')==sends_before+1
+                page.locator('#error').filter(has_text='The match changed').wait_for(timeout=90000)
+                assert page.locator('.pending-unit').count()==0 and view()['seq']==6
+                assert unit()['plannedTarget']=={'x':2,'y':2}
+                assert unit()['plannedPath']==next(u['plannedPath'] for u in third.evaluate('window.generalsFrame.view.own') if u['id']==uid)
+                third.close()
+                print(json.dumps({'feedbackMs':feedback_ms,'coloredRouteMs':colored_ms,'optimisticColorParity':True,'queuedPreviewParity':True,'competingTabReconciled':True,'delayedSendMs':5000,'currentTiles':page.locator('.planned-now').count(),'futureTiles':page.locator('.planned-later').count(),'staleRejected':True,'reconnect':True,'preservedMapNodes':True}),flush=True)
                 for b in browsers:b.close()
         finally:
             server.terminate();server.wait(timeout=15)

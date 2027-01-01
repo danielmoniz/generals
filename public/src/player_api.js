@@ -30,31 +30,9 @@ var PlayerAPI = (function() {
   // Legacy colourMovementPath partitions the path by remaining movement,
   // thereafter maximum movement, and known stop points. Project the same
   // turn numbers; never reveal unspotted enemies or future weather/fire.
-  function plannedTurns(u) {
-    if (!canAct(u.side) || !u.move_target_path_list?.length) return [];
-    var graph=u.getSpottedMovementGraph();
-    var path=Pathing.getPathFromPathList(graph,u.move_target_path_list);
-    var movement=u.movement+(u.battle?1:0), turn=1, result=[];
-    var target=path.at(-1), start=u.at();
-    // A formerly valid queued route can now encounter known impassable
-    // terrain/fire. Do not colour unreachable points beyond that obstruction.
-    var fires=new Set(Query.getSpottedFires(u.side).map(f=>{var p=f.at();return p.x+','+p.y;}));
-    var blocked=path.findIndex(p=>p.isWall()||fires.has(p.x+','+p.y));
-    if(blocked>=0)path=path.slice(0,blocked);
-    while(path.length){
-      var partial=u.getMovementTurnPath(path,movement,target,start,false);
-      if(partial){
-        for(var p of partial)result.push({x:p.x,y:p.y,turn:turn});
-        start=partial[partial.length-1];
-        path=path.slice(partial.length);
-      }else if(movement===u.max_movement){break;}
-      movement=u.max_movement;turn++;
-      if(movement<=0)break;
-    }
-    return result;
-  }
-  function ownUnit(u) {
-    var turns=plannedTurns(u);
+  function ownUnit(u,known) {
+    var planningUnit=known?u.getPlanningUnit():null;
+    var turns=known?RoutePlanner.plannedTurns(known,planningUnit,planningUnit.plannedPath):[];
     return {
       id:u.id,name:u.name,type:u.type,side:u.side,at:point(u),
       quantity:u.quantity,active:u.getActive(),movement:u.movement,
@@ -63,7 +41,7 @@ var PlayerAPI = (function() {
       plannedTarget:u.move_target_path_list?.length ? coordinate(u.move_target_path_list.at(-1)) : null,
       plannedPath:(u.move_target_path_list||[]).map(coordinate),
       plannedThisTurn:turns.filter(p=>p.turn===1).map(coordinate),
-      plannedTurns:turns,
+      plannedTurns:turns,retreatBlocks:known?planningUnit.retreatBlocks:[],
       canPlan:canPlan(u,u.side),
       canQueue:canPlan(u,u.side)&&!!(u.move_target_path_list&&u.move_target_path_list.length)
     };
@@ -73,9 +51,10 @@ var PlayerAPI = (function() {
     return {id:u.id,name:u.name,type:u.type,side:u.side,at:point(u),
       quantity:u.quantity,active:u.getActive(),sprite:spriteOf(u),battle:!!u.battle};
   }
-  function legalActions(side,previous,freshGraph=false) {
+  function legalActions(side,previous,freshGraph=false,known) {
     requireSide(side);
     if (Game.player_winner !== undefined || Game.turn !== side || Game.player !== side) return [];
+    known=known||Units.knownMovementProjection(side);
     var actions = [{kind:'endTurn'}];
     // Only callers that have performed exclusively route edits may supply
     // prior actions. Those edits change no movement budget, unit position,
@@ -103,7 +82,7 @@ var PlayerAPI = (function() {
         // Search resets scratch scores for each candidate. Known terrain,
         // fires and stop points do not change during this enumeration.
         // Keep retreat validation on its original independent graph.
-        var context=freshGraph||u.battle?null:u.makePlanningContext();
+        var context=freshGraph||u.battle?null:u.makePlanningContext(known);
         for (var p of u.possible_moves || []) {
           var at=point(p), here=point(u);
           if (at.x!==here.x || at.y!==here.y) {
@@ -202,6 +181,7 @@ var PlayerAPI = (function() {
       }
       return result;
     }));
+    var known=canAct(side)?Units.knownMovementProjection(side):null;
     return {
       side:side,turn:Game.turn,turnCount:Game.turn_count,
       winner:Game.player_winner===undefined?null:Game.player_winner,
@@ -213,12 +193,13 @@ var PlayerAPI = (function() {
       capabilities:{surrender:Game.player_winner===undefined,planMove:canAct(side),queueMove:canAct(side)},
       terrain:terrain,
       overlays:overlays(side,visible),
-      own:Units.getFriendlyUnits(side).filter(u=>u.alive).map(ownUnit),
+      planning:known,
+      own:Units.getFriendlyUnits(side).filter(u=>u.alive).map(u=>ownUnit(u,known)),
       recentBattles:(Game.battle_reports||[]).filter(b=>b.attacker===side||b.defender===side)
         .map(b=>({turn:b.turn,at:coordinate(b.at),winner:b.winner,
           ownUpdates:b.updates.filter(u=>u.side===side).map(u=>Object.assign({},u))})),
       enemies:Units.getEnemyUnits(side).filter(u=>u.alive&&visible(point(u))).map(seenUnit),
-      actions:includeActions?legalActions(side,previousActions,freshGraph):[]
+      actions:includeActions?legalActions(side,previousActions,freshGraph,known):[]
     };
   }
   function matchingAction(candidate, command) {
