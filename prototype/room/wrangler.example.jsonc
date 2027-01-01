@@ -1,13 +1,15 @@
 // Example only. Do not deploy before hosted canary authorization and review.
 {
   "name": "generals-rescue-canary",
-  "main": "generals-worker.mjs",
+  "main": "hosted-worker.mjs",
   // Offline example is not reachable through a public route or version URL.
   "workers_dev": false,
   "preview_urls": false,
   "compatibility_date": "2026-01-01",
   "compatibility_flags": ["web_socket_auto_reply_to_close"],
-  // Fail closed until exact private origin and setup-key expiry are configured.
+  // Fail closed until exact private origin, Access issuer/audience/email and setup-key expiry are configured.
+  // Add runtime vars GENERALS_ACCESS_ISSUER, GENERALS_ACCESS_AUD, GENERALS_ACCESS_EMAILS
+  // and GENERALS_ALLOWED_ORIGIN after verifying the scoped hostname Access app.
   "vars": { "GENERALS_HOSTED": "1", "GENERALS_MAX_ROOMS": "2", "GENERALS_MAX_MAP_SIZE": "tiny" },
   "durable_objects": {
     "bindings": [

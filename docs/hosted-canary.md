@@ -93,3 +93,32 @@ timeout, so it is not a green test case. Maximum private frame 153,660 bytes,
 final cold replay+GET 13.8s. Current exact medium compact replay was only
 ~7% faster than chronology in one local run. This is why the initial hosted
 canary must be tiny and private, not advertised as robust larger-map hosting.
+
+## Hosted entry: additional fail-closed Access checks
+
+Use only `prototype/room/hosted-worker.mjs` (the example Wrangler config
+selects it). The original `generals-worker.mjs` is the offline emulator entry
+for existing local lifecycle tests, not a deployable private endpoint.
+Set `GENERALS_HOSTED=1`, `GENERALS_ALLOWED_ORIGIN` (exact HTTPS workers.dev
+origin, no trailing slash), `GENERALS_ACCESS_ISSUER` (exact HTTPS team
+cloudflareaccess.com origin, no trailing slash), `GENERALS_ACCESS_AUD`
+(the app audience), and `GENERALS_ACCESS_EMAILS` (comma-separated exact
+allowed email addresses). Configure the independent room setup secret only
+as a Workers secret; never commit it or send it in URLs. Do not enable
+preview URLs or add domains. The hostname-scoped Access allow policy is
+still mandatory, including anonymous-rate controls.
+
+Every hosted request is checked before routing, including health, HTML,
+JavaScript, assets, room APIs and WebSocket upgrades. The gate validates
+RS256 signatures against the team's JWKS (60-second per-isolate cache; no
+stale fallback), issuer, audience, expiry, optional not-before, and exact
+email. It rejects alternate origins, cross-origin upgrades/mutations and
+query strings. HTTP responses are private/no-store. Upgrade response objects
+are unchanged, and player-specific room tokens remain independently required.
+An established socket is governed by the existing room token/expiry checks;
+Access JWT checks run at each connection or reconnect, not each WS message.
+
+Run `npm run test:access` before bundling the hosted entry. The suite uses
+locally generated RSA keys and mocked JWKS only; it does not prove edge Access,
+actual hosted WebSockets, or free-tier latency. Keep route disabled until
+privacy checks and the owner-only connectivity test are verified.
