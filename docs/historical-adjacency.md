@@ -11,7 +11,10 @@ baseline `af019ea4` deliberately followed that final version.
   turn, excluding friendly-occupied cells. A visible directly targeted enemy,
   an already engaged enemy, and starting beside an enemy exempt that enemy's
   perimeter, not other enemy rings. Occupied enemy cells still stop movement
-  and initiate/join combat.
+  and initiate/join combat. A newly queued attack does not yet engage the army
+  during that movement phase: the original `StartBattles` phase runs after
+  queued moves. An ally already fighting in the earlier phase does remove
+  the enemy perimeter for subsequent movement. No combat-phase reordering.
 - During planning, only visible enemies contribute. Execution considers actual
   opponents (direct-target exemption only for enemies known before movement).
   A player may discover an unseen enemy by approaching; private planned routes
@@ -37,4 +40,7 @@ and the two-browser `python3 tools/adjacency-browser-probe.py` after building
 headless and visual assets. Unit cases cover overlap, cardinal neighbors,
 exceptions, bounds, hidden preview and supply isolation. Headless cases
 exercise actual commands, route projection, exact executed endpoints, bad
-inputs and full/compact/domain replay equivalence.
+inputs and full/compact/domain replay equivalence. A combined battle fixture
+also verifies a same-phase new attack stops the passing unit at (12,2), and
+a second fixture with an established battle at (7,4) lets a non-adjacent
+independent unit queue (7,3) → (8,3) and reach (8,3) in one turn.
