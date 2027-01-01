@@ -40,3 +40,13 @@ test('domain checkpoints reject partial-turn snapshots and incompatible or corru
   assert.throws(()=>m.exportDomainCheckpoint(),/domain-boundary/);
   exactly(restoreDomainMatch(seed,options,m.log,m.completedTurns,cp,runtime),m);
 });
+
+
+test('seeded Carthaginian infantry static ability is verified without serializing a dynamic field',()=>{
+  const seed=314,options={map_size:'tiny',factions:['aztecs','carthage'],city_based_supply:true,advanced_victory:true,fog_of_war:false},m=createMatch(seed,options,runtime);
+  m.perform(0,{kind:'endTurn'});const record=m.exportDomainCheckpoint();
+  const infantry=record.units.find(u=>u.unitId.startsWith('side1_')&&u.stats.testtest===true);assert(infantry);assert(!Object.hasOwn(infantry.data,'testtest'));
+  exactly(restoreDomainMatch(seed,options,m.log,m.completedTurns,record,runtime),m);
+  const corrupt=structuredClone(record),u=corrupt.units.find(u=>u.unitId===infantry.unitId);u.stats.testtest=false;
+  assert.throws(()=>restoreDomainMatch(seed,options,m.log,m.completedTurns,corrupt,runtime),/domain-static-ability/);
+});

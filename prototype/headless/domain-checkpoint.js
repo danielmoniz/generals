@@ -26,7 +26,13 @@
     unit:['side','id','type','name','location','rank','parent','best_dissent','special_abilities','max_supply_multiplier','max_sight','combat_ability','defensive_ability','pursuit_ability','retreat_ability','charge_ability','supply_usage','pillage_ability','dissent_improvement','dissent_improve_factor','dissent_degrade_factor','range','wind_multiplier','rain_multiplier','terrifying','possible_moves','move_target_path','last_move_target_path','movement_path','visible_enemies'],
     fire:[],indicator:[],battle:['type','attacker','attackers','defenders','new_units','retreat_constraints']
   };
-  function auditDomainFields(e,kind){const allowed=new Set([...commonFields,...entityFields[kind],...staticAndDerived[kind]]);for(const [k,v]of Object.entries(e))if(typeof v!=='function'&&!allowed.has(k))throw Error('domain-unmapped-field:'+kind+':'+k);}
+  function auditDomainFields(e,kind){
+    const allowed=new Set([...commonFields,...entityFields[kind],...staticAndDerived[kind]]);
+    // Carthage's original unused special ability is a seeded boolean, not a
+    // dynamic function or mutable rule. Check the precise faction/type value.
+    if(kind==='unit'&&Game.factions[e.side]==='carthage'&&Factions.carthage.special_abilities.testtest[e.type.toLowerCase()]===true&&e.testtest===true&&e.stats.testtest===true)allowed.add('testtest');
+    for(const [k,v]of Object.entries(e))if(typeof v!=='function'&&!allowed.has(k))throw Error('domain-unmapped-field:'+kind+':'+k);
+  }
 
   function packDomain(v, omitFlag=false){
     if(v===undefined)return {$u:1};
@@ -77,7 +83,7 @@
     const alive=new Set(data.units.map(u=>u.id));const dynIds=new Set(data.dynamic.filter(r=>!r.detached).map(r=>r.id));
     for(const e of Object.values(initial)){if((e.cached_as==='Unit'&&!alive.has(e.getId()))||(dynamicTypes.has(e.cached_as)&&!dynIds.has(e.getId())))Entity.destroy(e);}
     putDomain(Game,gameFields,data.game);putDomain(Victory,victoryFields,data.victory);Random.seed=data.rng.seed;Random.called=data.rng.called;Game.weather.wind_dir=data.weather.wind;Game.weather.rain=data.weather.rain;LineOfSight.points_in_sight=unpackDomain(data.sight);
-    const putRecord=(e,r,kind)=>{if(e.cached_as!==r.kind||e.getId()!==r.id)throw Error('domain-entity-kind');e.at(r.at.x,r.at.y);e.stats=unpackDomain(r.stats);putDomain(e,entityFields[kind],r.data);};
+    const putRecord=(e,r,kind)=>{if(e.cached_as!==r.kind||e.getId()!==r.id)throw Error('domain-entity-kind');e.at(r.at.x,r.at.y);const stats=unpackDomain(r.stats);if(kind==='unit'&&stats.testtest!==e.testtest)throw Error('domain-static-ability');e.stats=stats;putDomain(e,entityFields[kind],r.data);};
     for(const r of data.dynamic){
       if(!dynamicTypes.has(r.kind)||!Number.isSafeInteger(r.id)||r.id<1||r.id>=data.counter)throw Error('domain-dynamic');
       let e=get(r.id);if(e&&e.cached_as!==r.kind)throw Error('domain-id-collision');
