@@ -10,6 +10,7 @@ const roads={
   spr_road_no_bottom:[2,1],spr_road_no_left:[3,1],spr_road_all:[0,2]
 };
 let ws=null,frame=null,selected=null,inspected=null,pending=false,connected=false,planningMode=false;
+let pendingRoute=null,boardKey=null;
 const messages={
   'unauthorized':'The room or credential is invalid or expired.',
   'setup-expired':'The setup key has expired. Request a replacement from the host.',
@@ -54,7 +55,11 @@ function ownSelected(){return frame?.view.own.find(u=>u.id===selected)}
 function canAct(){return connected&&!pending&&frame?.view.winner===null&&frame.view.turn===frame.view.side}
 function send(command){
   if(!frame||pending||!connected||ws?.readyState!==1)return;
-  pending=true;$('error').textContent='';ws.send(JSON.stringify({seq:frame.seq,command}));render();
+  pending=true;$('error').textContent='';
+  // A target marker acknowledges the click immediately, without inventing
+  // a route or altering units/visibility before an authoritative reply.
+  pendingRoute=['move','planMove','queueMove'].includes(command.kind)?command.target:null;
+  ws.send(JSON.stringify({seq:frame.seq,command}));render();
 }
 function selectUnit(id){selected=id;planningMode=false;render()}
 function target(x,y,queue=false){
@@ -79,8 +84,8 @@ function outline(parent,x,y,inRegion,path){
     if(!inRegion(x+dx,y+dy))art(parent,path,4,1,i,0,4);
   }
 }
-function drawTile(v,x,y,moves,path,overlays){
-  const tile=v.terrain[x][y],known=dynamic(tile),key=x+','+y,hasMove=moves.has(key),b=el('button',undefined,'tile');
+function drawTile(v,x,y,overlays){
+  const tile=v.terrain[x][y],known=dynamic(tile),key=x+','+y,b=el('button',undefined,'tile');
   const own=v.own.filter(u=>u.at.x===x&&u.at.y===y),enemy=v.enemies.filter(u=>u.at.x===x&&u.at.y===y);
   const unit=own.find(u=>u.id===selected)||own[0]||enemy[0];
   b.dataset.x=x;b.dataset.y=y;b.dataset.type=tile.type;b.dataset.visible=String(tile.visible);
@@ -117,20 +122,29 @@ function drawTile(v,x,y,moves,path,overlays){
   if($('overlay-retreat').checked)for(const direction of overlays.blocks.get(key)||[]){
     if(Object.hasOwn(retreatSprite,direction))art(b,'assets/retreat_constraints_32.png',4,2,retreatSprite[direction],0,5);
   }
-  if(hasMove)b.classList.add('legal');
-  if(path.has(key))b.classList.add('planned');
-  if(own.some(u=>u.id===selected))b.classList.add('selected');
-  if(inspected?.x===x&&inspected?.y===y)b.classList.add('inspected');
+  b.classList.toggle('selected',own.some(u=>u.id===selected));
   const title=[tile.name||tile.type,'('+x+','+y+')',tile.visible?'Visible':'Last known terrain',
     ...own.map(u=>u.name+' (own)'),...enemy.map(u=>(u.name||u.type)+' (visible enemy)')].join(' · ');
-  b.title=title;b.setAttribute('aria-label',title+(hasMove?' · legal move':''));
-  // A long path request is only a request; server determines legality using
-  // the same player-knowledge pathfinder. Nothing here fabricates legal paths.
-  const plan=canAct()&&ownSelected()?.canPlan&&tile.passable!==false;
-  b.disabled=!connected||pending;
+  b.dataset.baseTitle=title;
   b.onclick=()=>{inspected={x,y};if(!planningMode&&own.length){const i=own.findIndex(u=>u.id===selected);selected=own[(i+1)%own.length].id}render()};
   b.oncontextmenu=e=>{e.preventDefault();target(x,y,e.shiftKey)};
   return b;
+}
+function decorateTile(b,moves,path,firstTurn){
+  const x=Number(b.dataset.x),y=Number(b.dataset.y),key=x+','+y;
+  const hasMove=moves.has(key),planned=path.has(key),now=planned&&firstTurn.has(key);
+  const target=pendingRoute?.x===x&&pendingRoute?.y===y;
+  b.classList.toggle('legal',hasMove);
+  b.classList.toggle('planned',planned);
+  b.classList.toggle('planned-now',now);
+  b.classList.toggle('planned-later',planned&&!now);
+  b.classList.toggle('pending-target',target);
+  b.classList.toggle('inspected',inspected?.x===x&&inspected?.y===y);
+  b.disabled=!connected||pending;
+  const title=b.dataset.baseTitle+(hasMove?' · legal move':'')+
+    (now?' · planned this turn':planned?' · planned for later':'')+
+    (target?' · awaiting server':'');
+  b.title=title;b.setAttribute('aria-label',title);
 }
 function updateWill(v){
   $('will').replaceChildren();
@@ -155,7 +169,8 @@ function render(){
   const planner=$('plan-mode');planner.disabled=!canAct()||!u?.canPlan;planner.setAttribute('aria-pressed',String(planningMode));planner.textContent=planningMode?'Choosing destination — cancel':'Choose destination';
   const moves=new Map(actions.filter(a=>a.kind==='move').map(a=>[a.target.x+','+a.target.y,a]));
   const path=new Set((u?.plannedPath||[]).map(p=>p.x+','+p.y));
-  const board=$('board');board.replaceChildren();board.style.setProperty('--cols',v.size.width);
+  const firstTurn=new Set((u?.plannedThisTurn||[]).map(p=>p.x+','+p.y));
+  const board=$('board');board.style.setProperty('--cols',v.size.width);
   $('layout').style.setProperty('--board-width',(v.size.width*Number($('zoom').value)+10)+'px');
   const projected=v.overlays||{},byPoint=items=>{
     const result=new Map();for(const item of items||[]){const key=item.at.x+','+item.at.y;
@@ -165,7 +180,20 @@ function render(){
   const overlays={moves:byPoint(projected.enemyMoves),blocks:byPoint(projected.retreatBlocks),
     supply:new Set((projected.supplyReach||[]).map(p=>p.x+','+p.y))};
   $('supply-overlay-label').hidden=!projected.citySupplyEnabled;
-  for(let y=0;y<v.size.height;y++)for(let x=0;x<v.size.width;x++)board.append(drawTile(v,x,y,moves,path,overlays));
+  // Route edits, pending state and inspection leave board artwork unchanged.
+  // Preserve the existing tile/image elements on those renders (especially
+  // private no-store assets), and update path/legal/pending marks in-place.
+  // Any visual terrain, unit, overlay, or selected-stack change rebuilds.
+  const unitArt=({plannedPath,plannedThisTurn,plannedTarget,canQueue,...unit})=>unit;
+  const key=JSON.stringify([v.size,v.ground,v.factions,v.terrain,
+    v.own.map(unitArt),v.enemies.map(unitArt),projected,selected,
+    ...['overlay-units','overlay-sight','overlay-supply','overlay-moves','overlay-retreat'].map(id=>$(id).checked)]);
+  if(boardKey!==key||board.children.length!==v.size.width*v.size.height){
+    const fragment=document.createDocumentFragment();
+    for(let y=0;y<v.size.height;y++)for(let x=0;x<v.size.width;x++)fragment.append(drawTile(v,x,y,overlays));
+    board.replaceChildren(fragment);boardKey=key;
+  }
+  for(const tile of board.children)decorateTile(tile,moves,path,firstTurn);
   $('unit-title').textContent=colors[v.side]+' army · '+(v.factions?.[v.side]?.replace(/^./,c=>c.toUpperCase())||'');
   $('units').replaceChildren();
   for(const [i,unit] of v.own.entries()){
@@ -217,11 +245,11 @@ function render(){
       $('recent-battles').append(report);
     }
   }
-  $('turn-hint').textContent=win!==null?'Game complete.':v.turn===v.side?'Order your units and end the turn.':'Waiting for the other player. Live opponent positions are hidden.';
+  $('turn-hint').textContent=pendingRoute?'Waiting for server to confirm route…':win!==null?'Game complete.':v.turn===v.side?'Order your units and end the turn.':'Waiting for the other player. Live opponent positions are hidden.';
 }
 function connect(){
   if(ws&&ws.readyState<2)ws.close();
-  frame=null;selected=null;inspected=null;pending=false;connected=false;planningMode=false;
+  frame=null;selected=null;inspected=null;pending=false;connected=false;planningMode=false;pendingRoute=null;boardKey=null;
   $('error').textContent='';$('game').hidden=true;$('connect').disabled=true;
   const room=$('room').value.trim(),token=$('token').value.trim();
   if(!/^[a-zA-Z0-9_-]{1,64}$/.test(room)||!token){$('error').textContent='Enter a valid room and private token.';$('connect').disabled=false;return}
@@ -231,7 +259,9 @@ function connect(){
   ws=socket;
   socket.onmessage=e=>{
     if(ws!==socket)return;
-    const msg=JSON.parse(e.data);pending=false;
+    const msg=JSON.parse(e.data);
+    if(msg.type==='state'&&frame&&msg.seq<=frame.seq)return;
+    pending=false;pendingRoute=null;
     if(msg.type==='state'){frame=msg;connected=true;$('setup-grid').hidden=true;$('error').textContent='';if(!$('admin-room').value)$('admin-room').value=room}
     else {
       $('error').textContent=messageFor(msg.error);
@@ -242,7 +272,7 @@ function connect(){
     render();
   };
   socket.onerror=()=>{if(ws===socket){$('error').textContent='Unable to connect. Check the room and player token.';$('connect').disabled=false}};
-  socket.onclose=e=>{if(ws===socket){connected=false;pending=false;$('setup-grid').hidden=false;$('connect').disabled=false;if(e.reason)$('error').textContent=messageFor(e.reason);render()}};
+  socket.onclose=e=>{if(ws===socket){connected=false;pending=false;pendingRoute=null;$('setup-grid').hidden=false;$('connect').disabled=false;if(e.reason)$('error').textContent=messageFor(e.reason);render()}};
 }
 $('join-form').onsubmit=e=>{e.preventDefault();connect()};
 $('disconnect').onclick=()=>{if(ws)ws.close()};

@@ -27,6 +27,23 @@ var PlayerAPI = (function() {
   function canPlan(u,side) {
     return canAct(side) && u.alive && u.side===side && u.movement>0;
   }
+  // Reproduce the known-terrain first-turn segment of the original path
+  // colouring. This is a plan, not a promise: unseen contacts/fire during
+  // resolution may still interrupt movement. Never consult unspotted units.
+  function firstTurnPath(u) {
+    if (!canAct(u.side) || !u.move_target_path_list?.length) return [];
+    var graph=u.getSpottedMovementGraph();
+    var path=Pathing.getPathFromPathList(graph,u.move_target_path_list);
+    var movement=u.movement+(u.battle?1:0);
+    if (!movement) return [];
+    var knownStops=u.getStopPoints(path.at(-1),u.at(),false);
+    var partial=Pathing.getPartialPath(path,movement,knownStops);
+    // Spotted fire may have appeared after a route was queued.
+    var fires=Query.getSpottedFires(u.side).map(point);
+    if(!partial)return [];
+    var blocked=partial.findIndex(p=>p.isWall()||fires.some(f=>p.x===f.x&&p.y===f.y));
+    return (blocked<0?partial:partial.slice(0,blocked)).map(coordinate);
+  }
   function ownUnit(u) {
     return {
       id:u.id,name:u.name,type:u.type,side:u.side,at:point(u),
@@ -35,6 +52,7 @@ var PlayerAPI = (function() {
       dissent:u.dissent,battle:!!u.battle,sprite:spriteOf(u),injured:u.injured,
       plannedTarget:u.move_target_path_list?.length ? coordinate(u.move_target_path_list.at(-1)) : null,
       plannedPath:(u.move_target_path_list||[]).map(coordinate),
+      plannedThisTurn:firstTurnPath(u),
       canPlan:canPlan(u,u.side),
       canQueue:canPlan(u,u.side)&&!!(u.move_target_path_list&&u.move_target_path_list.length)
     };
@@ -44,24 +62,42 @@ var PlayerAPI = (function() {
     return {id:u.id,name:u.name,type:u.type,side:u.side,at:point(u),
       quantity:u.quantity,active:u.getActive(),sprite:spriteOf(u),battle:!!u.battle};
   }
-  function legalActions(side) {
+  function legalActions(side,previous) {
     requireSide(side);
     if (Game.player_winner !== undefined || Game.turn !== side || Game.player !== side) return [];
     var actions = [{kind:'endTurn'}];
+    // Only callers that have performed exclusively route edits may supply
+    // prior actions. Those edits change no movement budget, unit position,
+    // terrain, visible enemy or action choice. The clear-route action is the
+    // sole exception, and is regenerated for each own unit below.
+    var priorByUnit=null;
+    if (previous) {
+      priorByUnit=new Map();
+      for(var a of previous){
+        if(a.unitId===undefined||a.kind==='clearMove')continue;
+        if(!priorByUnit.has(a.unitId))priorByUnit.set(a.unitId,[]);
+        priorByUnit.get(a.unitId).push(a);
+      }
+    }
+
     for (var u of Units.getFriendlyUnits(side)) {
       if (!u.alive) continue;
-      for (var action of u.getActionChoices()) {
-        if (action !== 'siege') actions.push({kind:'unitAction',unitId:u.id,action:action});
-      }
-      u.updatePossibleMoves();
-      for (var p of u.possible_moves || []) {
-        var at=point(p), here=point(u);
-        if (at.x!==here.x || at.y!==here.y) {
-          // The legacy reachability overlay is approximate: stress play
-          // found advertised destinations rejected by both retreat and
-          // ordinary path planning. Expose only actual executable orders.
-          if (!u.planMovePath(at,false)) continue;
-          actions.push({kind:'move',unitId:u.id,target:at});
+      if(priorByUnit) {
+        actions.push(...(priorByUnit.get(u.id)||[]));
+      } else {
+        for (var action of u.getActionChoices()) {
+          if (action !== 'siege') actions.push({kind:'unitAction',unitId:u.id,action:action});
+        }
+        u.updatePossibleMoves();
+        for (var p of u.possible_moves || []) {
+          var at=point(p), here=point(u);
+          if (at.x!==here.x || at.y!==here.y) {
+            // The legacy reachability overlay is approximate: stress play
+            // found advertised destinations rejected by both retreat and
+            // ordinary path planning. Expose only actual executable orders.
+            if (!u.planMovePath(at,false)) continue;
+            actions.push({kind:'move',unitId:u.id,target:at});
+          }
         }
       }
       if (u.move_target_path_list && u.move_target_path_list.length) {
@@ -112,7 +148,7 @@ var PlayerAPI = (function() {
     }
     return result;
   }
-  function observe(side,includeActions=true) {
+  function observe(side,includeActions=true,previousActions) {
     requireSide(side);
     // Use the player's existing line-of-sight knowledge. Never fall back to
     // the complete opponent roster if the corresponding cache is unavailable.
@@ -167,7 +203,7 @@ var PlayerAPI = (function() {
         .map(b=>({turn:b.turn,at:coordinate(b.at),winner:b.winner,
           ownUpdates:b.updates.filter(u=>u.side===side).map(u=>Object.assign({},u))})),
       enemies:Units.getEnemyUnits(side).filter(u=>u.alive&&visible(point(u))).map(seenUnit),
-      actions:includeActions?legalActions(side):[]
+      actions:includeActions?legalActions(side,previousActions):[]
     };
   }
   function matchingAction(candidate, command) {

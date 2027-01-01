@@ -76,9 +76,18 @@
   function requireSide(side){
     if(side!==0&&side!==1) throw new Error('invalid-side');
   }
-  function observe(side){
+  // Cached player projections are never reused across a game-state mutation.
+  // Route-only commands alter a unit's private queued path, not legal moves.
+  // Regenerate the full view (including path and clear route) but reuse the
+  // active side's expensive legal action enumeration for that one case.
+  const actionCache=[null,null];
+  function invalidateActions(){actionCache.fill(null);}
+  function observe(side,uncached=false){
     requireSide(side);
-    return clone(PlayerAPI.observe(side));
+    const view=clone(PlayerAPI.observe(side,true,uncached?null:actionCache[side]));
+    // Copy the array/objects so a consumer cannot mutate cached legal choices.
+    actionCache[side]=clone(view.actions);
+    return view;
   }
   // A deterministic non-cryptographic corruption/parity check over the
   // rule snapshot and side-specific knowledge. The original chronological
@@ -106,6 +115,7 @@
   function perform(side,command){
     requireSide(side);
     const value = clone(command);
+    if(!['move','planMove','queueMove','clearMove'].includes(value?.kind))invalidateActions();
     let payload=null;
     if(runtimeOptions.compactTurns===true&&!compactFailure&&value?.kind==='endTurn'&&
         Game.turn===side&&Game.player===side&&Game.player_winner===undefined){
@@ -128,6 +138,7 @@
   // Trusted server-generated turn payloads ONLY. Never call this on input
   // supplied by a player (it contains raw movement paths).
   function applyCompletedTurn(record, originalActions){
+    invalidateActions();
     requireSide(record.side);
     if(record.side!==Game.turn||record.side!==Game.player||record.turn!==Game.turn_count||
       record.throughSeq!==log.length+originalActions.length||
