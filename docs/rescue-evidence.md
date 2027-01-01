@@ -259,3 +259,43 @@ planned-route dot, and switches routes on unit selection: added a browser
 regression ensuring previous routes cannot mask another unit's legal tiles.
 No pathfinding, action, RNG, or gameplay logic changed. This presentation
 source change affects the generated rules hash; do not replace active rooms.
+
+
+## Immediate terminal resolution and clearer orders
+
+A synthetic city-supply regression now ends the game during the same
+half-turn that the final opposing army disbands. Both players see the same
+winner, the final board and own survivors remain available, both legal-action
+lists are empty, and compact replay reproduces the terminal result. The older
+match required a player with no armies to take another turn. A distinct draw
+result likewise prevents an ongoing-game ambiguity after mutual collapse.
+
+The authoritative rendered client now exposes the match outcome and final will
+to fight, keeps the final board visible, and disables orders when complete.
+A smaller battle badge preserves the army artwork; an inspection label
+identifies the unit and battle status. A real rendered synthetic Sack action
+on a visible town verifies a partial 7,500 → 1,500 supply-store change without
+falsely calling the settlement fully sacked. The rule for depletion is
+unchanged. An unresolved order is never resent automatically; the client offers
+reconnect guidance to verify its authoritative result.
+
+No rule changes to resource generation, fire spread, army sprites or Sack
+effects. As with all changes to the rule bundle, use a fresh room rather than
+changing existing match rules.
+
+## Route feedback and projection latency
+
+Route-only actions (move/plan/queue/clear) change the private planned route,
+not positions or movement budgets. Reuse prior legal choices only for those
+commands, rebuild clear-route availability, and invalidate on every other
+mutation. Fresh enumeration and cached views are identical in deterministic
+mixed-action replay; the server remains the only authority on accepted orders.
+
+Two real local Chromium clients on a tiny map: route confirmations fell from
+483–698 ms to 22–40 ms in one six-click timing run. With an additional 400 ms
+outbound delay they fell from 718–940 ms to 423–447 ms. A visible pending
+target appears immediately without claiming a route; authoritative first-turn
+green and later-turn yellow segments derive from the known-terrain planner.
+The rendered regression additionally verifies stale rejection, reconnect,
+retained map nodes and private view separation. End-turn calculation remains
+a separate cost. These are local measurements, not a hosted latency guarantee.

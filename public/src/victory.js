@@ -68,7 +68,7 @@ Victory = {
       if (my_will > their_will * this.ratio_to_win) {
         return i;
       } else if (Math.round(my_will) == 0 && Math.round(their_will) == 0) {
-        return undefined;
+        return 'draw';
       }
     }
     return false;

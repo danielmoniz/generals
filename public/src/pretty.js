@@ -134,7 +134,7 @@ Pretty = {
 
     getWinnerMessage: function(winning_player_num) {
       var message = "";
-      if (winning_player_num === undefined) {
+      if (winning_player_num === undefined || winning_player_num === 'draw') {
         text = "Both players lose!";
       } else {
         var winner_name = Pretty.Player.name(winning_player_num);
@@ -154,7 +154,7 @@ Pretty = {
     },
 
     getDescriptiveMessage: function(winning_player_num) {
-      if (winning_player_num === undefined) {
+      if (winning_player_num === undefined || winning_player_num === 'draw') {
         var first_player_name = Pretty.Player.name(0);
         var second_player_name = Pretty.Player.name(1);
         var text = "The {0} and the {1} have destroyed each other's will to wage war.".format(first_player_name, second_player_name);
@@ -167,7 +167,7 @@ Pretty = {
     },
 
     getFactionWinMessage: function(winning_player_num) {
-      if (winning_player_num === undefined) return false;
+      if (winning_player_num === undefined || winning_player_num === 'draw') return false;
       var text = "";
       var winner_name = Pretty.Player.name(winning_player_num);
       var loser_name = Pretty.Player.name(1 - winning_player_num);
@@ -179,7 +179,7 @@ Pretty = {
     },
 
     getFactionLossMessage: function(winning_player_num) {
-      if (winning_player_num === undefined) return false;
+      if (winning_player_num === undefined || winning_player_num === 'draw') return false;
       losing_player_num = 1 - winning_player_num;
       var text = "";
       var winner_name = Pretty.Player.name(1 - losing_player_num);
