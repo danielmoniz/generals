@@ -171,6 +171,14 @@ Crafty.c('Battle', {
   },
 
   resolve: function() {
+    // Supply losses, fire or queued retreats may empty a side before the
+    // ResolveBattles phase. End that battle without inventing another round
+    // of casualties; EndBattles subsequently releases surviving armies.
+    if (!this.attackers.length || !this.defenders.length) {
+      this.end_battle = true;
+      Victory.updateWillToFight();
+      return;
+    }
     this.num_turns += 1;
     var units = this.attackers.concat(this.defenders);
     Battle.resolveBattle(this, this.attackers, this.defenders);
@@ -257,6 +265,17 @@ Crafty.c('Battle', {
   },
 
   join: function(unit) {
+    // Retreat casualties are calculated against the original formations,
+    // with removal deferred until RetreatUnits. A queued path can re-enter
+    // the same battle that turn. Replace the previous membership rather
+    // than allow deferred cleanup to remove the newly rejoined army.
+    var unit_id = unit.getId();
+    if (this.retreated_units.indexOf(unit_id) !== -1) {
+      this.removeUnitById(unit_id);
+      this.retreated_units = this.retreated_units.filter(function(id) {
+        return id !== unit_id;
+      });
+    }
     this.end_battle = false;
     unit.charge();
     var battle_side = undefined;
