@@ -14,6 +14,8 @@ import {createMatch,RULES_HASH} from '../headless/generated.mjs';
 const here=dirname(fileURLToPath(import.meta.url));
 const domain=process.env.GENERALS_BENCH_DOMAIN==='1';
 const eviction=process.env.GENERALS_BENCH_EVICT==='1';
+const domainCadence=Number(process.env.GENERALS_BENCH_CADENCE||10);
+assert([1,10].includes(domainCadence));
 const requestedSizes=(process.env.GENERALS_BENCH_SIZES||'tiny,small').split(',');
 const requestedSeeds=(process.env.GENERALS_BENCH_SEEDS||'7,42,314').split(',').map(Number);
 const maxEvents=180,frameLimit=262144;
@@ -31,7 +33,7 @@ function runtime(persist,config){
     compatibilityDate:'2026-01-01',compatibilityFlags:['web_socket_auto_reply_to_close'],
     durableObjects:{GENERALS_ROOMS_DO:{className:'GeneralsRoom',useSQLite:true}},
     durableObjectsPersist:persist,bindings:{GENERALS_ROOMS:JSON.stringify({bench:config}),
-      GENERALS_COMPACT_TURNS:'1',GENERALS_DOMAIN_CHECKPOINTS:domain?'1':'0',GENERALS_MAX_MAP_SIZE:'small',
+      GENERALS_COMPACT_TURNS:'1',GENERALS_DOMAIN_CHECKPOINTS:domain?'1':'0',GENERALS_DOMAIN_CADENCE:String(domainCadence),GENERALS_MAX_MAP_SIZE:'small',
       GENERALS_MAX_FRAME_BYTES:String(frameLimit),GENERALS_MAX_EVENTS:String(maxEvents),
       // Synthetic machine-paced load only, not the hosted per-minute setting.
       GENERALS_ACTIONS_PER_MINUTE:'1000'}});
@@ -85,8 +87,8 @@ for(const size of requestedSizes)for(const seed of requestedSeeds){
   const cfg=scenario(size,seed), reference=createMatch(seed,cfg.options,{recordTrace:false,compactTurns:true});
   const persist=await mkdtemp(join(tmpdir(),'generals-checkpoint-workerd-'));
   let mf=null,peers=[],frames=[],seq=0,turns=0,frameMax=0,hiddenChecks=0,rejected=0;
-  const times={},cold=[],sql=[],evictionSamples=[],beforeStart=performance.now();
-  let evictedNext=null;
+  const times={},warmTimes={},ackRows=[],cold=[],sql=[],evictionSamples=[],beforeStart=performance.now();
+  let evictedNext=null,afterInvalid=false,lastScheduledCheckpoint=0;
   const trajectory=createHash('sha256');
   const checkpointDigest=()=>trajectory.update(canonical({seq,snapshot:reference.snapshot(),frames})+'\n');
   const sentLog=[];
@@ -131,6 +133,7 @@ for(const size of requestedSizes)for(const seed of requestedSeeds){
   }
   async function act(side,command,duplicate=false){
     if(seq>=maxEvents||frames[side].view.winner!==null)return false;
+    const category=evictedNext?'hibernated':afterInvalid?'afterInvalid':'warm';
     const start=performance.now(),message={seq,command};
     peers[side].send(message);if(duplicate)peers[side].send(message);
     const actor=await peers[side].receive();
@@ -138,7 +141,7 @@ for(const size of requestedSizes)for(const seed of requestedSeeds){
       if(evictedNext){evictionSamples.push({...evictedNext,kind:command.kind,response:'error',ackMs:Math.round(performance.now()-start)});evictedNext=null;}
       assert.equal(actor.error,'invalid-action');
       assert.throws(()=>reference.perform(side,command),/invalid-action/);
-      rejected++;return false;
+      rejected++;afterInvalid=true;return false;
     }
     assert.equal(actor.type,'state');
     const other=await peers[1-side].receive(),elapsed=performance.now()-start;
@@ -148,6 +151,11 @@ for(const size of requestedSizes)for(const seed of requestedSeeds){
     reference.perform(side,command);sentLog.push({side,command});
     seq++;frames[side]=actor;frames[1-side]=other;validate(seq%19===0);checkpointDigest();
     (times[command.kind]??=[]).push(elapsed);
+    if(category==='warm')(warmTimes[command.kind]??=[]).push(elapsed);
+    const scheduledCheckpoint=command.kind==='endTurn'&&seq-lastScheduledCheckpoint>=domainCadence;
+    if(scheduledCheckpoint)lastScheduledCheckpoint=seq;
+    ackRows.push({seq,kind:command.kind,category,scheduledCheckpoint,ms:Math.round(elapsed*10)/10});
+    afterInvalid=false;
     if(command.kind==='endTurn')turns++;
     if([60,120,180].includes(seq))await coldRestart('action-'+seq);
     if(eviction&&[30,90,150].includes(seq)&&frames[0].view.winner===null){
@@ -190,8 +198,8 @@ for(const size of requestedSizes)for(const seed of requestedSeeds){
     }
     assert(queuedDuplicateProved);
     await coldRestart('final-a');await coldRestart('final-b');await close();
-    console.log(JSON.stringify({RULES_HASH,domain,eviction,size,seed,seq,turns,winner:frames[0].view.winner,frameMax,hiddenChecks,rejected,trajectorySHA256:trajectory.digest('hex'),eventSHA256:createHash('sha256').update(canonical(sentLog)).digest('hex'),
-      commandAckMs:Object.fromEntries(Object.entries(times).map(([kind,xs])=>[kind,stats(xs)])),allCommandAckMs:stats(Object.values(times).flat()),
+    console.log(JSON.stringify({RULES_HASH,domain,eviction,domainCadence,size,seed,seq,turns,winner:frames[0].view.winner,frameMax,hiddenChecks,rejected,trajectorySHA256:trajectory.digest('hex'),eventSHA256:createHash('sha256').update(canonical(sentLog)).digest('hex'),
+      commandAckMs:Object.fromEntries(Object.entries(times).map(([kind,xs])=>[kind,stats(xs)])),allCommandAckMs:stats(Object.values(times).flat()),warmCommandAckMs:Object.fromEntries(Object.entries(warmTimes).map(([kind,xs])=>[kind,stats(xs)])),ackRows,
       coldFirstFrameMs:stats(cold.slice(1).map(x=>x.firstPrivateFrameMs)),hibernatedCommandAckMs:stats(evictionSamples.map(x=>x.ackMs)),evictionSamples,cold,coldStorage:sql,wallMs:Math.round(performance.now()-beforeStart)}));
   }finally{
     for(const p of peers)try{p.ws.close()}catch{};if(mf)await mf.dispose().catch(()=>{});await rm(persist,{recursive:true,force:true});
