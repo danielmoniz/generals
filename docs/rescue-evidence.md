@@ -230,3 +230,32 @@ First GitHub Actions checkout identified two obsolete Gitlinks with no .gitmodul
 entry (javascript-astar and noisejs). The empty Gitlinks are removed only
 from the rescue branch; the already-vendored original `lib/astar.js` and
 `lib/perlin.js` remain unchanged. This repairs standard CI checkout.
+
+## Explicit chronological fire-order regression
+
+The historical fix in `41d6d812` stores unit actions chronologically in
+`Game.saveOnline().actions` and applies that sequence in `Game.loadOnline`.
+Seed 42, real tiny-map clients: three legal ignitions in reverse unit-ID
+order (side0_number3, side0_number1, side0_number0). Two independent Chromium
+clients sent/received identical serialized actions and movement paths, with
+exact receiver application order. All seven half-turn checkpoints and 15
+RNG draws agreed. Sorting only the receiver's actions by unit ID reproduced
+fire-state divergence at three checkpoints, even with equal RNG seed and count
+(206503 / 15). The exact headless/compact replay test also matches state and
+private views; a sorted payload is rejected against the trusted log, and a
+fully reordered negative log is rejected by subsequent checkpoint digest.
+The correct final fire includes (1,1), the sorted control instead includes
+(2,2). No chronology/rules fix was required; the regression demonstrates
+why comparing RNG counts alone cannot establish synchronization.
+
+A separate legacy visual issue was reproduced with actual right-click
+plan (12,3), Shift-right-click queue (14,4), then selecting side0_number1.
+The unselected dim green route was above its reachable cyan tiles. Lowering
+only the dim route z-order from 210 to 104 keeps it below reach (105) and
+selected highlighted route (215). Ten distinct overlapping tiles were
+verified; selected green first-turn and yellow later-route sprites retained.
+The authoritative rendered UI already separates immediate legal border from
+planned-route dot, and switches routes on unit selection: added a browser
+regression ensuring previous routes cannot mask another unit's legal tiles.
+No pathfinding, action, RNG, or gameplay logic changed. This presentation
+source change affects the generated rules hash; do not replace active rooms.

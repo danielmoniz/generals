@@ -439,7 +439,9 @@ Crafty.c('MovementPath', {
       .bind("NextTurn", this.nextTurn)
       .bind("ResetVisuals", this.destroy)
       ;
-    this.z = 210;
+    // Dim/unselected routes sit below the selected unit's reachable overlay.
+    // HighlightedMovementPath keeps z=215 so its turn colors stay legible.
+    this.z = 104;
     this.alpha = 0.3;
     return this;
   },

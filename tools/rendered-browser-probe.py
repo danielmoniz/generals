@@ -126,7 +126,25 @@ def run(seed,port,fire,screenshots=None,dynamic=False,planning=False,admin=False
                         frames=[p.evaluate('window.generalsFrame') for p in pages];verify()
                     click(12,3);prefix=path();assert len(prefix)>unit['maxMovement']
                     click(14,4,True);assert path()[:len(prefix)]==prefix and len(path())>len(prefix)
-                    assert page.locator('.tile.planned').count()>0
+                    # Immediate reach and later planned destinations are separate
+                    # rendered marks, and prior units' routes never mask another's reach.
+                    immediate=page.locator('.tile.planned.legal')
+                    later=page.locator('.tile.planned:not(.legal)')
+                    assert immediate.count()>0 and later.count()>0
+                    assert immediate.first.evaluate("e=>getComputedStyle(e,'::after').borderTopStyle")=='solid'
+                    assert immediate.first.evaluate("e=>getComputedStyle(e,'::before').backgroundColor")!='rgba(0, 0, 0, 0)'
+                    assert later.first.evaluate("e=>e.getAttribute('aria-label').includes('legal move')")==False
+                    route={(p['x'],p['y']) for p in path()}
+                    for other in frames[0]['view']['own'][1:]:
+                        reachable={(a['target']['x'],a['target']['y']) for a in frames[0]['view']['actions']
+                                   if a['kind']=='move' and a['unitId']==other['id']}
+                        overlap=route & reachable
+                        if overlap:break
+                    assert overlap and not other['plannedPath']
+                    page.locator('[data-unit="'+other['id']+'"]').click()
+                    assert page.locator('.tile.planned').count()==0
+                    for x,y in overlap:assert page.locator(f'.tile.legal[data-x="{x}"][data-y="{y}"]').count()==1
+                    page.locator('[data-unit="'+uid+'"]').click()
                     click(unit['at']['x'],unit['at']['y']);assert not path()
                     click(12,3);click(14,4,True)
                     act(0,{'kind':'endTurn'})
