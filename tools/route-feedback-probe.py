@@ -149,7 +149,9 @@ def run(port):
                 # first tab's command is delayed. Its authoritative path must
                 # replace the preview immediately, with no unlock/resend until
                 # the first tab's own correlated stale receipt arrives.
-                third=browsers[1].new_page(viewport={'width':1300,'height':850})
+                # Chromium single-process mode supports only one browser context.
+                third_browser=p.chromium.launch(**launch)
+                third=third_browser.new_page(viewport={'width':1300,'height':850})
                 third.goto(url+'/game')
                 third.locator('#room').fill('local')
                 third.locator('#token').fill(fixture['tokens'][0])
@@ -172,7 +174,7 @@ def run(port):
                 assert page.locator('.pending-unit').count()==0 and view()['seq']==6
                 assert unit()['plannedTarget']=={'x':2,'y':2}
                 assert unit()['plannedPath']==next(u['plannedPath'] for u in third.evaluate('window.generalsFrame.view.own') if u['id']==uid)
-                third.close()
+                third_browser.close()
                 print(json.dumps({'feedbackMs':feedback_ms,'coloredRouteMs':colored_ms,'optimisticColorParity':True,'queuedPreviewParity':True,'competingTabReconciled':True,'delayedSendMs':5000,'currentTiles':page.locator('.planned-now').count(),'futureTiles':page.locator('.planned-later').count(),'staleRejected':True,'reconnect':True,'preservedMapNodes':True}),flush=True)
                 for b in browsers:b.close()
         finally:
