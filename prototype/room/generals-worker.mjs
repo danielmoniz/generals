@@ -456,7 +456,13 @@ export default {
       let page=renderedPage;
       for(const size of policy.mapSizes.slice(policy.mapSizes.indexOf(policy.mapMax)+1))
         page=page.replace(new RegExp('<option value="'+size+'"(?: selected)?>[^<]*</option>'),'');
-      if(policy.hosted)page=page.replace('<a id="diagnostic-link" href="/play">Diagnostic client</a>','').replace('id="room" value="local"','id="room" placeholder="Room name from invitation"');
+      if(policy.hosted)page=page.replace('<a id="diagnostic-link" href="/play">Diagnostic client</a>','')
+        .replace('<html lang="en">','<html lang="en" data-hosted-owner="1">')
+        .replace('id="room" value="local"','id="room" placeholder="Room name from invitation"')
+        .replace('<label>Setup key<input id="setup-key" type="password" autocomplete="off" required></label>','')
+        .replace('<label>Setup key<input id="admin-key" type="password" autocomplete="off"></label>','')
+        .replace('Setup is available only to the host with the setup key.','Room creation and administration require the verified owner sign-in.')
+        .replace('Private room administration (setup key required)','Private room administration (owner sign-in required)');
       return new Response(page,{headers:{
       'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff',
       'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self' "+(url.protocol==='https:'?'wss:':'ws:')+'//'+url.host+"; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"

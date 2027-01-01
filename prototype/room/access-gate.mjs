@@ -73,6 +73,31 @@ export function createAccessGate({fetchKeys=globalThis.fetch,now=()=>Date.now()}
   }
 }
 const accessGate=createAccessGate();
+// Owner-only administration is a distinct capability from joining a room.
+// Only these exact existing core routes may receive the server-held setup key.
+function adminRoute(path,method) {
+  return (method==='POST'&&(path==='/rooms'||path==='/rooms/cleanup'||
+    /^\/rooms\/r_[a-f0-9]{32}\/roles\/[01]\/(rotate|revoke)$/.test(path)))||
+    (method==='DELETE'&&/^\/rooms\/r_[a-f0-9]{32}$/.test(path));
+}
+function ownerAdminRequest(request,env) {
+  const path=new URL(request.url).pathname;
+  if(!adminRoute(path,request.method))return request;
+  try {
+    // Gate already verified the signature of this very assertion. Require a
+    // separately configured exact owner email; other allowlisted identities
+    // may still join rooms using their individual tokens but cannot administer.
+    const claims=object(request.headers.get('Cf-Access-Jwt-Assertion').split('.')[1]);
+    if(!emailPattern.test(env.GENERALS_ACCESS_OWNER_EMAIL||'')||
+      claims.email!==env.GENERALS_ACCESS_OWNER_EMAIL||
+      request.headers.get('Origin')!==env.GENERALS_ALLOWED_ORIGIN||
+      request.headers.has('Authorization')||request.headers.has('Upgrade')||
+      !/^[a-f0-9]{64}$/.test(env.GENERALS_SETUP_SECRET||''))return null;
+    const headers=new Headers(request.headers);
+    headers.set('Authorization','Bearer '+env.GENERALS_SETUP_SECRET);
+    return new Request(request,{headers});
+  }catch{return null}
+}
 // This wrapper is intended exclusively for the hosted entry point.
 // Preserve the original WebSocket Response object: reconstructing 101 strips
 // upgrade semantics. Other responses may never be cached by a shared cache.
@@ -81,7 +106,9 @@ export function protectHostedFetch(handler,gate=accessGate) {
     if(env.GENERALS_HOSTED!=='1')return deny();
     const denied=await gate(request,env);
     if(denied)return denied;
-    const result=await handler(request,env,ctx);
+    const internal=ownerAdminRequest(request,env);
+    if(!internal)return deny();
+    const result=await handler(internal,env,ctx);
     if(result.status===101)return result;
     const headers=new Headers(result.headers);
     headers.set('Cache-Control','private, no-store');

@@ -2,6 +2,7 @@
 // rules, RNG, pathfinding, or complete opponent state run in this client.
 const $=id=>document.getElementById(id);
 const assets='/game-assets/';
+const hostedOwner=document.documentElement.dataset.hostedOwner==='1';
 const roads={
   spr_road:[0,1],spr_road_horizontal:[0,0],spr_road_vertical:[1,0],
   spr_road_top_left:[2,0],spr_road_top_right:[3,0],spr_road_bottom_right:[4,0],
@@ -274,8 +275,8 @@ function showInvite(room,side,token,expiresAt,ownToken){
 $('admin-form').onsubmit=e=>e.preventDefault();
 async function admin(action){
   delete $('admin-result').dataset.result;
-  const key=$('admin-key').value.trim(),room=$('admin-room').value.trim()||$('room').value.trim(),side=Number($('admin-side').value);
-  if(!key){$('admin-result').textContent='Enter the setup key.';return}
+  const key=hostedOwner?'':$('admin-key').value.trim(),room=$('admin-room').value.trim()||$('room').value.trim(),side=Number($('admin-side').value);
+  if(!hostedOwner&&!key){$('admin-result').textContent='Enter the setup key.';return}
   if(action!=='cleanup'&&!/^[a-zA-Z0-9_-]{1,64}$/.test(room)){$('admin-result').textContent='Enter a room name.';return}
   if(action==='delete'&&!confirm('Delete this room and its saved match?'))return;
   if(action==='revoke'&&!confirm('Revoke this player token and disconnect that player?'))return;
@@ -284,7 +285,7 @@ async function admin(action){
   const buttons=['rotate','revoke','delete-room','cleanup'];for(const id of buttons)$(id).disabled=true;
   try{
     const endpoint=action==='cleanup'?'/rooms/cleanup':action==='delete'?'/rooms/'+encodeURIComponent(room):'/rooms/'+encodeURIComponent(room)+'/roles/'+side+'/'+action;
-    const response=await fetch(endpoint,{method:action==='delete'?'DELETE':'POST',headers:{Authorization:'Bearer '+key}});
+    const response=await fetch(endpoint,{method:action==='delete'?'DELETE':'POST',headers:hostedOwner?{}:{Authorization:'Bearer '+key}});
     const result=await response.json();
     if(!response.ok)throw Error(result.error||'Administration failed');
     if(action==='rotate'){
@@ -297,7 +298,7 @@ async function admin(action){
     }
     $('admin-result').dataset.result=action;
   }catch(error){$('admin-result').textContent=messageFor(error.message)}
-  finally{$('admin-key').value='';for(const id of buttons)$(id).disabled=false}
+  finally{if(!hostedOwner)$('admin-key').value='';for(const id of buttons)$(id).disabled=false}
 }
 $('rotate').onclick=()=>admin('rotate');$('revoke').onclick=()=>admin('revoke');$('delete-room').onclick=()=>admin('delete');$('cleanup').onclick=()=>admin('cleanup');
 
@@ -313,13 +314,13 @@ $('create-form').onsubmit=async e=>{
   const options={map_size:$('map-size').value,location:$('location').value,factions:[$('faction0').value,$('faction1').value]};
   for(const input of document.querySelectorAll('[data-option]'))options[input.dataset.option]=input.checked;
   try{
-    const response=await fetch('/rooms',{method:'POST',headers:{'Authorization':'Bearer '+$('setup-key').value,'Content-Type':'application/json'},body:JSON.stringify({options})});
+    const response=await fetch('/rooms',{method:'POST',headers:{...(hostedOwner?{}:{Authorization:'Bearer '+$('setup-key').value}),'Content-Type':'application/json'},body:JSON.stringify({options})});
     const result=await response.json();
     if(!response.ok)throw Error(result.error||'Unable to create room');
     if(typeof result.room!=='string'||!Array.isArray(result.tokens)||result.tokens.length!==2)throw Error('Unexpected room response');
     $('room').value=result.room;$('token').value=result.tokens[0];
     showInvite(result.room,1,result.tokens[1],undefined,result.tokens[0]);$('admin-room').value=result.room;
-    $('setup-key').value='';connect();
+    if(!hostedOwner)$('setup-key').value='';connect();
   }catch(error){$('error').textContent=messageFor(error.message)}finally{$('create').disabled=false}
 };
 document.addEventListener('keydown',e=>{

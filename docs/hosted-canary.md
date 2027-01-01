@@ -103,7 +103,8 @@ Set `GENERALS_HOSTED=1`, `GENERALS_ALLOWED_ORIGIN` (exact HTTPS workers.dev
 origin, no trailing slash), `GENERALS_ACCESS_ISSUER` (exact HTTPS team
 cloudflareaccess.com origin, no trailing slash), `GENERALS_ACCESS_AUD`
 (the app audience), and `GENERALS_ACCESS_EMAILS` (comma-separated exact
-allowed email addresses). Configure the independent room setup secret only
+allowed email addresses), and `GENERALS_ACCESS_OWNER_EMAIL` (the one
+allowlisted owner permitted to administer rooms). Configure the independent room setup secret only
 as a Workers secret; never commit it or send it in URLs. Do not enable
 preview URLs or add domains. The hostname-scoped Access allow policy is
 still mandatory, including anonymous-rate controls.
@@ -125,3 +126,16 @@ private asset cache headers, independent setup/player credentials and
 WebSocket 101. Neither suite proves edge Access, actual hosted WebSockets,
 or free-tier latency. Keep route disabled until
 privacy checks and the owner-only connectivity test are verified.
+
+### Owner-authenticated setup (hosted only)
+
+The dedicated hosted wrapper checks the verified Access assertion again for
+its exact owner email before injecting the server-held setup key on only the
+existing same-origin room administration routes: POST /rooms, POST
+/rooms/cleanup, POST /rooms/<id>/roles/<side>/{rotate,revoke}, and DELETE
+/rooms/<id>. Browser-supplied Authorization and Upgrade headers are rejected
+on these routes. No credential injection on player room requests or any
+other endpoint. The core still enforces the independent setup expiry and
+room cap; keep the setup key as a Workers secret. The hosted UI omits both
+key inputs, while the local fixture UI still requires them. Player tokens
+remain independently generated and required even for the owner.

@@ -88,3 +88,37 @@ test('wrapper never invokes handler before valid auth; no-store on every authori
   assert.equal((await wrapped(req('/game-assets/x.png'),{GENERALS_HOSTED:'0'})).status,403);
   assert.equal((await wrapped(req('/game-assets/x.png'),{})).status,403);
 });
+
+test('owner administration injects only internal setup credential on exact routes',async()=>{
+  const setup='a'.repeat(64),other='other@example.invalid';
+  const config={...env,GENERALS_ACCESS_EMAILS:email+','+other,GENERALS_ACCESS_OWNER_EMAIL:email,GENERALS_SETUP_SECRET:setup};
+  const owner=await sign(),guest=await sign({email:other});
+  const records=[];
+  const wrapped=protectHostedFetch(async request=>{
+    records.push({path:new URL(request.url).pathname,method:request.method,authorization:request.headers.get('Authorization')});
+    return new Response('ok');
+  },gate());
+  const id='r_'+'f'.repeat(32);
+  for(const [path,method] of [['/rooms','POST'],['/rooms/cleanup','POST'],['/rooms/'+id,'DELETE'],
+    ['/rooms/'+id+'/roles/0/rotate','POST'],['/rooms/'+id+'/roles/1/revoke','POST']]){
+    assert.equal((await wrapped(req(path,owner,{method,headers:{Origin:origin}}),config)).status,200);
+    assert.equal(records.at(-1).authorization,'Bearer '+setup);
+    const n=records.length;
+    for(const token of [guest,'fake',undefined]){
+      assert.equal((await wrapped(req(path,token,{method,headers:{Origin:origin}}),config)).status,403);
+      assert.equal(records.length,n);
+    }
+    for(const headers of [{Origin:'https://evil.invalid'},{Origin:origin,Authorization:'Bearer client-token'},
+      {Origin:origin,Upgrade:'websocket'}]){
+      assert.equal((await wrapped(req(path,owner,{method,headers}),config)).status,403);
+      assert.equal(records.length,n);
+    }
+  }
+  for(const [path,method] of [['/room/'+id,'GET'],['/rooms/unknown','DELETE'],['/rooms/cleanup','GET'],
+    ['/rooms/'+id+'/roles/2/rotate','POST'],['/rooms/'+id+'/roles/1/rotate/','POST'],['/game','GET']]){
+    assert.equal((await wrapped(req(path,owner,{method,headers:{Origin:origin,Authorization:'Bearer player-token'}}),config)).status,200);
+    assert.equal(records.at(-1).authorization,'Bearer player-token');
+  }
+  assert.equal((await wrapped(req('/rooms',owner,{method:'POST',headers:{Origin:origin}}),
+    {...config,GENERALS_ACCESS_OWNER_EMAIL:undefined})).status,403);
+});
