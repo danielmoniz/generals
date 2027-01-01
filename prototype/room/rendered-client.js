@@ -10,7 +10,7 @@ const roads={
   spr_road_no_bottom:[2,1],spr_road_no_left:[3,1],spr_road_all:[0,2]
 };
 let ws=null,frame=null,selected=null,inspected=null,pending=false,connected=false,planningMode=false;
-let pendingRoute=null,boardKey=null,pendingOrder=null,pendingTimer=null,actionFeedback='';
+let pendingRoute=null,boardKey=null,pendingOrder=null,pendingTimer=null,actionFeedback=null;
 function clearPending(){clearTimeout(pendingTimer);pendingTimer=null;pendingOrder=null;pendingRoute=null;pending=false;}
 const messages={
   'unauthorized':'The room or credential is invalid or expired.',
@@ -42,8 +42,12 @@ function spriteName(u,v){
   return /^[a-z_]+$/.test(name)?'assets/unit_sprites/'+name+'.png':null;
 }
 function image(u,v,cls){
-  const src=spriteName(u,v),node=el('img',undefined,cls);node.alt=u.type||'Army';
-  if(src)node.src=assets+src;return node;
+  const src=spriteName(u,v),node=el('img',undefined,cls);
+  // Visible unit names already appear in the card or accessible tile label.
+  // A failed PNG must not paint its ALT text over the tiny map tile.
+  node.alt='';node.setAttribute('aria-hidden','true');
+  node.onerror=()=>node.classList.add('sprite-unavailable');
+  if(src)node.src=assets+src;else node.classList.add('sprite-unavailable');return node;
 }
 function dynamic(tile){return tile.visible?tile:(tile.lastKnown||{})}
 function color(tile,v){
@@ -57,7 +61,7 @@ function ownSelected(){return frame?.view.own.find(u=>u.id===selected)}
 function canAct(){return connected&&!pending&&frame?.view.winner===null&&frame.view.turn===frame.view.side}
 function send(command){
   if(!frame||pending||!connected||ws?.readyState!==1)return;
-  pending=true;pendingOrder={seq:frame.seq,command,before:frame.view};actionFeedback='';$('error').textContent='';
+  pending=true;pendingOrder={seq:frame.seq,command,before:frame.view};actionFeedback=null;$('error').textContent='';
   // A target marker acknowledges the click without inventing a route or
   // altering units/visibility before an authoritative response.
   pendingRoute=['move','planMove','queueMove'].includes(command.kind)?command.target:null;
@@ -82,7 +86,8 @@ function target(x,y,queue=false){
 }
 const directions=[['top',0,-1],['right',1,0],['bottom',0,1],['left',-1,0]];
 const arrowSprite={left:0,up:1,right:2,down:3};
-const retreatSprite={left:0,bottom:1,right:2,top:3};
+// Legacy atlas: a blocked tile draws the double-red edge facing the battle.
+const retreatEdge={left:'right',bottom:'top',right:'left',top:'bottom'};
 function outline(parent,x,y,inRegion,path){
   for(const [i,[name,dx,dy]] of directions.entries()){
     if(!inRegion(x+dx,y+dy))art(parent,path,4,1,i,0,4);
@@ -110,9 +115,17 @@ function drawTile(v,x,y,overlays){
   if(!tile.visible)b.append(el('span',undefined,'fog'));
   if(unit&&$('overlay-units').checked){
     const node=image(unit,v,'unit-sprite');b.append(node);
+    const fallback=el('span','◆','unit-fallback side-'+unit.side);fallback.setAttribute('aria-hidden','true');b.append(fallback);
     art(b,'assets/player_indicators.png',2,1,unit.side,0,4);
     if([...own,...enemy].some(u=>u.battle))art(b,'assets/Combat2.png',1,1,0,0,5).classList.add('battle-marker');
-    if(own.length+enemy.length>1)b.append(el('span',String(own.length+enemy.length),'unit-badge'));
+    if(own.length+enemy.length>1){
+      // A mixed stack must not look like multiple armies of the chosen side.
+      // Only count own and *currently visible* enemy armies in the projection.
+      for(const [side,armies] of [[v.side,own],[1-v.side,enemy]])if(armies.length){
+        const badge=el('span',String(armies.length),'unit-badge side-'+side+(own.length&&enemy.length?' mixed':''));
+        badge.setAttribute('aria-hidden','true');b.append(badge);
+      }
+    }
   }
   if(tile.visible&&$('overlay-sight').checked){
     outline(b,x,y,(px,py)=>!v.terrain[px]?.[py]||v.terrain[px][py].visible,'assets_test/box_surround_32.png');
@@ -124,12 +137,16 @@ function drawTile(v,x,y,overlays){
     if(Object.hasOwn(arrowSprite,direction))art(b,'assets_test/movement_arrows_32.png',4,1,arrowSprite[direction],0,4);
   }
   if($('overlay-retreat').checked)for(const direction of overlays.blocks.get(key)||[]){
-    if(Object.hasOwn(retreatSprite,direction))art(b,'assets/retreat_constraints_32.png',4,2,retreatSprite[direction],0,5);
+    if(Object.hasOwn(retreatEdge,direction)){
+      const edge=el('span',undefined,'retreat-block retreat-'+retreatEdge[direction]);
+      edge.dataset.direction=direction;edge.setAttribute('aria-hidden','true');b.append(edge);
+    }
   }
   b.classList.toggle('selected',own.some(u=>u.id===selected));
   const title=[tile.name||tile.type,'('+x+','+y+')',tile.visible?'Visible':'Last known terrain',
     ...own.map(u=>u.name+' (own '+u.type+')'),...enemy.map(u=>(u.name||u.type)+' (visible enemy '+u.type+')'),
-    [...own,...enemy].some(u=>u.battle)?'Battle in progress':null].filter(Boolean).join(' · ');
+    [...own,...enemy].some(u=>u.battle)?'Battle in progress':null,
+    ...($('overlay-retreat').checked?(overlays.blocks.get(key)||[]).map(d=>'Retreat blocked ('+d+')'):[])].filter(Boolean).join(' · ');
   b.dataset.baseTitle=title;
   b.onclick=()=>{inspected={x,y};if(!planningMode&&own.length){const i=own.findIndex(u=>u.id===selected);selected=own[(i+1)%own.length].id}render()};
   b.oncontextmenu=e=>{e.preventDefault();target(x,y,e.shiftKey)};
@@ -171,7 +188,7 @@ function render(){
   $('terminal-result').hidden=win===null;
   $('terminal-result').textContent=win===null?'':outcome+' • Final will to fight: '+colors[0]+' '+Math.round(v.will[0])+'%, '+colors[1]+' '+Math.round(v.will[1])+'%. Leave this match to start or join another.';
   $('disconnect').textContent=win===null?'Disconnect':'Leave match';
-  $('action-result').textContent=actionFeedback;
+  $('action-result').textContent=actionFeedback&&actionFeedback.unitId===selected?actionFeedback.text:'';
   $('status').dataset.seq=String(frame.seq);$('status').dataset.side=String(v.side);$('status').dataset.turn=String(v.turn);$('status').dataset.winner=String(win);
   const wind=v.weather.wind||[0,0],windNames={'0,-1':'↑','1,-1':'↗','1,0':'→','1,1':'↘','0,1':'↓','-1,1':'↙','-1,0':'←','-1,-1':'↖','0,0':'calm'};
   $('weather').textContent=(v.weather.rain?'Rain':'Dry')+' · Wind '+(windNames[wind.join(',')]||'—');updateWill(v);
@@ -273,7 +290,7 @@ function reportOrder(order,next){
 }
 function connect(){
   if(ws&&ws.readyState<2)ws.close();
-  clearPending();actionFeedback='';frame=null;selected=null;inspected=null;connected=false;planningMode=false;boardKey=null;
+  clearPending();actionFeedback=null;frame=null;selected=null;inspected=null;connected=false;planningMode=false;boardKey=null;
   $('error').textContent='';$('game').hidden=true;$('connect').disabled=true;
   const room=$('room').value.trim(),token=$('token').value.trim();
   if(!/^[a-zA-Z0-9_-]{1,64}$/.test(room)||!token){$('error').textContent='Enter a valid room and private token.';$('connect').disabled=false;return}
@@ -286,7 +303,7 @@ function connect(){
     const msg=JSON.parse(e.data);
     if(msg.type==='state'&&frame&&msg.seq<=frame.seq)return;
     const order=pendingOrder;clearPending();
-    if(msg.type==='state'){if(order)actionFeedback=reportOrder(order,msg);frame=msg;connected=true;$('setup-grid').hidden=true;$('error').textContent='';if(!$('admin-room').value)$('admin-room').value=room}
+    if(msg.type==='state'){if(order){const feedback=reportOrder(order,msg);actionFeedback=feedback?{unitId:order.command.unitId,text:feedback}:null}frame=msg;connected=true;$('setup-grid').hidden=true;$('error').textContent='';if(!$('admin-room').value)$('admin-room').value=room}
     else {
       $('error').textContent=messageFor(msg.error);
       if(['credential-expired-or-revoked','room-expired-or-deleted','room-deleted'].includes(msg.error)){
