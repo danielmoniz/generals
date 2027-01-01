@@ -33,8 +33,6 @@ details summary{cursor:pointer;color:var(--accent);font-size:14px}.checks{displa
 .tile.route-color-3::before{background:#e58b37e0}
 .tile.route-color-4::before{background:#bd8ce2e0}
 .tile.planned-later.route-color-1::before{border:2px dashed #e8f5e9}
-.retreat-edge-left{border-left:3px solid #ff4444}.retreat-edge-right{border-right:3px solid #ff4444}
-.retreat-edge-top{border-top:3px solid #ff4444}.retreat-edge-bottom{border-bottom:3px solid #ff4444}
 .unit-card.pending-unit{border-style:dashed;border-color:#e4b650}
 .tile.pending-target::before{content:'';position:absolute;inset:22%;background:transparent;border:2px dashed #fff3bf;border-radius:50%;z-index:5;pointer-events:none}
 .path-legend{display:flex;gap:12px;flex-wrap:wrap}
@@ -44,7 +42,18 @@ details summary{cursor:pointer;color:var(--accent);font-size:14px}.checks{displa
 .tile.selected::after{content:'';position:absolute;inset:0;border:2px solid #ffdb6f;z-index:5;pointer-events:none}
 .battle-marker{inset:1px 1px auto auto;width:42%;height:42%;border-radius:3px;background-color:#141b18dd;outline:1px solid #f0b7af}
 .unit-sprite{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;image-rendering:pixelated;pointer-events:none;z-index:3}
+.sprite-unavailable{visibility:hidden}
+.unit-fallback{display:none;position:absolute;inset:0;place-items:center;pointer-events:none;z-index:3;font-size:calc(var(--tile) * .55);text-shadow:0 0 2px #0a100a;color:#fff}
+.unit-sprite.sprite-unavailable + .unit-fallback{display:grid}
+.unit-fallback.side-0{color:#528bc6}.unit-fallback.side-1{color:#eee8d9}
 .unit-badge{position:absolute;bottom:1px;right:1px;background:#0a100a;color:white;font-size:10px;padding:1px 2px;z-index:6;border-radius:2px;pointer-events:none}
+.unit-badge.side-0{background:#38658e}.unit-badge.side-1{background:#eee8d9;color:#111715}
+.unit-badge.mixed.side-0{left:1px;right:auto}
+.retreat-block{position:absolute;inset:0;pointer-events:none;z-index:7;border:0 solid #ff0303}
+.retreat-left{border-left:max(3px,calc(var(--tile) * .09375)) double #ff0303}
+.retreat-right{border-right:max(3px,calc(var(--tile) * .09375)) double #ff0303}
+.retreat-top{border-top:max(3px,calc(var(--tile) * .09375)) double #ff0303}
+.retreat-bottom{border-bottom:max(3px,calc(var(--tile) * .09375)) double #ff0303}
 #overlay-controls{display:flex;flex-wrap:wrap;gap:8px;margin:7px 0;color:#c3cbbd}#overlay-controls label{font-size:12px}
 #board-caption{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;color:#a6b2a1;font-size:12px;margin-top:8px}
 #units{display:grid;gap:5px}.unit-card{display:grid;grid-template-columns:32px 1fr;gap:7px;text-align:left;padding:7px;align-items:center;width:100%}
@@ -94,7 +103,7 @@ details summary{cursor:pointer;color:var(--accent);font-size:14px}.checks{displa
 <div id="layout">
 <div><div id="board-wrap"><div id="board" aria-label="Generals map"></div></div>
 <div id="overlay-controls"><button type="button" id="plan-mode" aria-pressed="false">Choose destination</button><label class="check"><input id="overlay-units" type="checkbox" checked>Units (R)</label><label class="check"><input id="overlay-sight" type="checkbox">Sight (A)</label><label class="check"><input id="overlay-moves" type="checkbox" checked>Enemy movement (M)</label><label class="check"><input id="overlay-retreat" type="checkbox" checked>Blocked retreat</label><label class="check" id="supply-overlay-label"><input id="overlay-supply" type="checkbox">Known supply reach (G)</label></div>
-<div id="board-caption"><span>Left-click to inspect; right-click plans, Shift + right-click queues. Touch: select a unit, choose destination, tap a tile, then Move here.</span><span>1–9 select · P pillage · C capture · F focus · Shift+F fire · Space end turn · Small crossed-sword badge = active battle.</span><span class="path-legend"><span><i></i>Planned this turn</span><span class="later"><i></i>Turn 2</span><span class="third"><i></i>Turn 3</span><span class="fourth"><i></i>Turn 4</span><span>Colors repeat; dashed green = later.</span><span class="waiting"><i></i>Awaiting server</span></span><span>Known-terrain estimate; contact may interrupt movement.</span></div></div>
+<div id="board-caption"><span>Left-click to inspect; right-click plans, Shift + right-click queues. Touch: select a unit, choose destination, tap a tile, then Move here.</span><span>1–9 select · P pillage · C capture · F fire · Space end turn · Small crossed-sword badge = active battle.</span><span class="path-legend"><span><i></i>Planned this turn</span><span class="later"><i></i>Turn 2</span><span class="third"><i></i>Turn 3</span><span class="fourth"><i></i>Turn 4</span><span>Colors repeat; dashed green = later.</span><span class="waiting"><i></i>Awaiting server</span></span><span>Known-terrain estimate; contact may interrupt movement.</span></div></div>
 <section><h2 id="unit-title">Army</h2><div id="units"></div>
 <div id="selected-info"></div><h3>Selected terrain</h3><div id="tile-info" class="muted"></div><div id="tile-actions" class="row" style="margin:8px 0"></div><h3>Actions</h3><div id="actions"></div><div id="action-result" role="status"></div>
 <div class="row" style="margin-top:14px"><button id="end-turn" class="primary">End turn</button><button id="surrender" class="danger">Surrender</button></div>

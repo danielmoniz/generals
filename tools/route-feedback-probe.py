@@ -23,7 +23,7 @@ INSTRUMENT="""(() => {
   };
 })()"""
 def run(port):
-    env={**os.environ,'PORT':str(port)}
+    env={**os.environ,'PORT':str(port),'GENERALS_TEST_CITY_SUPPLY':'true'}
     with open(f'/tmp/generals-route-feedback-{port}.log','w') as log:
         server=subprocess.Popen(['node','prototype/room/local-match-server.mjs'],cwd=ROOT,env=env,stdout=subprocess.PIPE,stderr=log,text=True)
         try:
@@ -54,7 +54,7 @@ def run(port):
                 assert view()['seq']==0 and not unit()['plannedPath']
                 assert page.evaluate("window.initialBoardTile===document.querySelector('.tile')")
                 # During the simulated 2.5-second pending command, selecting
-                # another army, inspecting terrain and F focus remain local.
+                # another army and inspecting terrain remain local. F cannot send while pending.
                 other=view()['view']['own'][1]
                 page.locator(f'[data-unit="{other["id"]}"]').click()
                 assert page.locator(f'[data-unit="{other["id"]}"]').evaluate("e=>e.classList.contains('selected')")
@@ -65,7 +65,6 @@ def run(port):
                 tile(12,3).click()
                 assert '(12,3)' in page.locator('#tile-info').inner_text()
                 page.keyboard.press('f')
-                assert page.evaluate("document.activeElement.classList.contains('tile') && Number(document.activeElement.dataset.x)===window.generalsFrame.view.own[1].at.x")
                 assert page.evaluate('window.routeSends')==1 and view()['seq']==0
                 page.locator(f'[data-unit="{uid}"]').click()
                 assert tile(12,3).evaluate("e=>e.classList.contains('pending-target')")
@@ -98,6 +97,18 @@ def run(port):
                 for q in pages:q.locator('#status[data-seq="2"]').wait_for(timeout=90000)
                 assert unit()['plannedPath'][:len(prior)]==prior
                 assert page.locator('.pending-target').count()==0
+                tile(2,2).click(button='right',modifiers=['Shift'])
+                for q in pages:q.locator('#status[data-seq="3"]').wait_for(timeout=90000)
+                tile(14,4).click(button='right',modifiers=['Shift'])
+                for q in pages:q.locator('#status[data-seq="4"]').wait_for(timeout=90000)
+                earliest={}
+                for part in unit()['plannedTurns']:
+                    earliest.setdefault((part['x'],part['y']),part['turn'])
+                assert max(part['turn'] for part in unit()['plannedTurns'])>=4
+                for (x,y),turn in earliest.items():
+                    t=tile(x,y)
+                    assert t.evaluate(f"e=>e.classList.contains('route-color-{(turn-1)%4+1}')")
+                    assert t.evaluate("e=>e.classList.contains('planned-now')")== (turn==1)
                 print(json.dumps({'feedbackMs':feedback_ms,'delayedSendMs':2500,'currentTiles':page.locator('.planned-now').count(),'futureTiles':page.locator('.planned-later').count(),'staleRejected':True,'reconnect':True,'preservedMapNodes':True}),flush=True)
                 for b in browsers:b.close()
         finally:
