@@ -122,6 +122,7 @@ async function createRoom(request,env,policy) {
   // imposes additional bounds to protect private-host resource budgets.
   if(!mapAllowed(options,policy)||(Object.hasOwn(options,'location')&&!['black_forest','test'].includes(options.location)))return reply({error:'invalid-options'},400);
   const now=clock(env), expiresAt=now+policy.roomTtl;
+  if(policy.domainCanary&&policy.setupExpiry>now+2*60*60*1000)return reply({error:'policy-invalid'},503);
   const pendingUntil=Math.min(expiresAt,now+policy.pendingTtl);
   await cleanupRooms(env,now);
   const room=await reg.reserveRoom(policy.roomLimit,now,expiresAt,pendingUntil);
@@ -252,6 +253,7 @@ export class GeneralsRoom extends DurableObject {
     if(!dynamicRoomName(room)||expiresAt<=this.now()||pendingUntil<=this.now()||
       !Array.isArray(hashes)||hashes.length!==2||hashes[0]===hashes[1]||
       !hashes.every(h=>tokenPattern.test(h)))return {ok:false,error:'room-unavailable'};
+    if(!mapAllowed(options,this.policy))return {ok:false,error:'invalid-options'};
     let runtime;
     try{
       // Original shared engine validates all game options and creates the match.
@@ -266,6 +268,12 @@ export class GeneralsRoom extends DurableObject {
     this.ctx.storage.transactionSync(()=>{
       this.sql.exec('INSERT INTO metadata(id,seed,options,rules_hash,room_name,expires_at) VALUES (1, ?, ?, ?, ?, ?)',seed,JSON.stringify(options),RULES_HASH,room,expiresAt);
       this.sql.exec('INSERT INTO members(side,token_hash,expires_at) VALUES (0, ?, ?), (1, ?, ?)',hashes[0],capabilityExpires,hashes[1],capabilityExpires);
+      // Existing rooms never acquire this marker on construction or loading.
+      if(this.policy.domainCanary){
+        this.sql.exec('CREATE TABLE IF NOT EXISTS domain_checkpoint_room (id INTEGER PRIMARY KEY CHECK(id=1), rules_hash TEXT NOT NULL, room_name TEXT NOT NULL)');
+        this.sql.exec('INSERT INTO domain_checkpoint_room VALUES (1, ?, ?)',RULES_HASH,room);
+        ensureReplaySchema(this.sql,this.env,true);
+      }
     });
     this.cached={runtime,seq:0,views:new Map()};
     await this.scheduleExpiry();
@@ -298,6 +306,8 @@ export class GeneralsRoom extends DurableObject {
         this.sql.exec('DELETE FROM turn_checkpoints');
       if(this.sql.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='state_checkpoints'").toArray().length)
         this.sql.exec('DELETE FROM state_checkpoints');
+      if(this.sql.exec("SELECT name FROM sqlite_master WHERE type='table' AND name='domain_checkpoint_room'").toArray().length)
+        this.sql.exec('DELETE FROM domain_checkpoint_room');
     });
     this.cached=null;
     for(const peer of this.ctx.getWebSockets())this.closeSocket(peer,'room-expired-or-deleted');
@@ -359,12 +369,19 @@ export class GeneralsRoom extends DurableObject {
     const member=members.find(m=>sameToken(m.token_hash,hash)&&!m.revoked&&m.expires_at>this.now());
     return member?{side:member.side,generation:member.generation,protocol:credential.protocol}:null;
   }
+  hostedCheckpointRoom(){
+    if(!this.policy.domainCanary)return false;
+    if(this.sql.exec("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('domain_checkpoint_room','state_checkpoints')").toArray().length!==2)return false;
+    const marker=this.sql.exec('SELECT rules_hash,room_name FROM domain_checkpoint_room WHERE id=1').toArray()[0];
+    const meta=this.roomMetadata();
+    return Boolean(marker&&meta&&marker.rules_hash===RULES_HASH&&marker.room_name===meta.room_name&&dynamicRoomName(meta.room_name));
+  }
   match(config) {
     if(this.cached) return this.cached;
     if(config) this.sql.exec('INSERT OR IGNORE INTO metadata(id,seed,options,rules_hash) VALUES (1, ?, ?, ?)',config.seed,JSON.stringify(config.options||{}),RULES_HASH);
     const {seed,options,rules_hash}=this.sql.exec('SELECT seed,options,rules_hash FROM metadata WHERE id=1').one();
     if(rules_hash!==RULES_HASH)throw new Error('rules-version-mismatch');
-    this.cached=loadPersistedRuntime(this.ctx,this.sql,this.env,seed,JSON.parse(options));
+    this.cached=loadPersistedRuntime(this.ctx,this.sql,this.env,seed,JSON.parse(options),this.hostedCheckpointRoom());
     return this.cached;
   }
   frame(side) {
@@ -425,7 +442,7 @@ export class GeneralsRoom extends DurableObject {
       // prior state if the speculative rules mutation cannot be committed.
       for(const role of [0,1])this.serializeFrame(this.frame(role));
       // No await between decision, persistence and broadcast.
-      persistAccepted(this.ctx,this.sql,this.env,match,side,input.command);
+      persistAccepted(this.ctx,this.sql,this.env,match,side,input.command,this.hostedCheckpointRoom());
     }catch(error){
       // Discard the speculative in-memory runtime on failure. Persisted event
       // history is authoritative and is replayed on the next request.
@@ -458,6 +475,7 @@ export default {
       let page=renderedPage;
       for(const size of policy.mapSizes.slice(policy.mapSizes.indexOf(policy.mapMax)+1))
         page=page.replace(new RegExp('<option value="'+size+'"(?: selected)?>[^<]*</option>'),'');
+      if(policy.domainCanary)page=page.replace('<option value="miniature">Miniature</option>','');
       if(policy.hosted)page=page.replace('<a id="diagnostic-link" href="/play">Diagnostic client</a>','')
         .replace('<html lang="en">','<html lang="en" data-hosted-owner="1">')
         .replace('id="room" value="local"','id="room" placeholder="Room name from invitation"')

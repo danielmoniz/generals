@@ -10,7 +10,7 @@ Purpose: reduce cold reconnect/hibernation latency without replacing gameplay, t
 - SQLite keeps one optional state row, capped at 768 KiB UTF-8, written on completed turns after at least 10 accepted events since the previous row (local-only `GENERALS_DOMAIN_CADENCE=1` measures every-turn tradeoff). Accepted event, optional compact record and state row are in the same synchronous transaction. The original event log is never pruned. A bounded/unsupported state row is skipped; the prior replay mechanism remains usable.
 - Row envelope binds format/rules/sequence, record content, authoritative event prefix and compact prefix using synchronous two-word corruption checks. This guards accidental corruption in trusted internal derived storage, not an authorization or malicious-database boundary; only validated, server-created records are considered. Invalid rows are removed and load falls back to existing compact replay or full chronological fallback. Existing room deletion clears the new derived table if present.
 
-The default is off. `GENERALS_DOMAIN_CHECKPOINTS=1` is accepted **only on local, compact-enabled runtime**; even if set, hosted policy will not create or use this table. A separate reviewed change is required for any real hosted experiment. Rule hash changes imply fresh rooms, not live migration.
+The default is off. Local compact-enabled runtime accepts `GENERALS_DOMAIN_CHECKPOINTS=1`; hosted use additionally requires the narrowly scoped owner-only opt-in and fresh-room marker documented in the [private Small checkpoint canary](private-small-checkpoint-canary.md). This staged candidate is not deployment approval. Rule hash changes imply fresh rooms, not live migration.
 
 ## Reproduce
 
