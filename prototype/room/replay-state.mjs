@@ -2,6 +2,7 @@
 // authoritative. Compact records are a bounded derived replay index.
 import {createMatch,restoreMatch,restoreCompactMatch,restoreDomainMatch,RULES_HASH} from '../headless/generated.mjs';
 import {hostedDomainCanary} from './security-policy.mjs';
+import {STORAGE_VERSION,encodeDomainRecord,decodeDomainRecord} from './domain-storage-codec.mjs';
 const MAX_CHECKPOINT_BYTES=262144,MAX_CHECKPOINT_TOTAL=2097152;
 const MAX_DOMAIN_BYTES=786432,DOMAIN_EVENT_CADENCE=10;
 // Local benchmark override only, to measure the every-turn trade-off.
@@ -50,8 +51,8 @@ export function loadPersistedRuntime(ctx,sql,env,seed,options,freshHostedRoom=fa
         const cp=sql.exec('SELECT * FROM state_checkpoints ORDER BY through_seq DESC LIMIT 1').toArray()[0];
         if(cp){
           try{
-            if(cp.version!==1||cp.rules_hash!==RULES_HASH||!Number.isSafeInteger(cp.through_seq)||cp.through_seq<1||cp.through_seq>log.length||bytes(cp.record)>MAX_DOMAIN_BYTES||digest(cp.record)!==cp.record_digest||digest(JSON.stringify(log.slice(0,cp.through_seq)))!==cp.prefix_digest||digest(JSON.stringify(records.filter(r=>r.throughSeq<=cp.through_seq)))!==cp.compact_digest)throw Error('invalid-domain-envelope');
-            const checkpoint=JSON.parse(cp.record);if(checkpoint.throughSeq!==cp.through_seq)throw Error('invalid-domain-sequence');
+            if(![1,STORAGE_VERSION].includes(cp.version)||cp.rules_hash!==RULES_HASH||!Number.isSafeInteger(cp.through_seq)||cp.through_seq<1||cp.through_seq>log.length||bytes(cp.record)>MAX_DOMAIN_BYTES||digest(cp.record)!==cp.record_digest||digest(JSON.stringify(log.slice(0,cp.through_seq)))!==cp.prefix_digest||digest(JSON.stringify(records.filter(r=>r.throughSeq<=cp.through_seq)))!==cp.compact_digest)throw Error('invalid-domain-envelope');
+            const checkpoint=decodeDomainRecord(cp.record,cp.version);if(checkpoint.throughSeq!==cp.through_seq)throw Error('invalid-domain-sequence');
             runtime=restoreDomainMatch(seed,options,log,records,checkpoint,optionsForRuntime);
           }catch{
             // Reject only this optional state checkpoint; compact chronology is
@@ -102,11 +103,11 @@ export function persistAccepted(ctx,sql,env,match,side,command,freshHostedRoom=f
       // Keep at most one row; the original event and compact index remain.
       if(seq-previous>=domainCadence(env)){
         let checkpoint,record;
-        try{checkpoint=match.runtime.exportDomainCheckpoint();record=JSON.stringify(checkpoint);if(bytes(record)>MAX_DOMAIN_BYTES)throw Error('domain-size');}
+        try{checkpoint=match.runtime.exportDomainCheckpoint();record=encodeDomainRecord(checkpoint);if(bytes(record)>MAX_DOMAIN_BYTES)throw Error('domain-size');}
         catch{console.warn('generals-domain-checkpoint-skip');return;}
         try{
           sql.exec('DELETE FROM state_checkpoints');
-          sql.exec('INSERT INTO state_checkpoints VALUES (?,?,?,?,?,?,?)',seq,checkpoint.version,RULES_HASH,record,digest(record),digest(JSON.stringify(match.runtime.log)),digest(JSON.stringify(checkpoints)));
+          sql.exec('INSERT INTO state_checkpoints VALUES (?,?,?,?,?,?,?)',seq,STORAGE_VERSION,RULES_HASH,record,digest(record),digest(JSON.stringify(match.runtime.log)),digest(JSON.stringify(checkpoints)));
         }catch{console.warn('generals-domain-checkpoint-write-skip');}
       }
     }

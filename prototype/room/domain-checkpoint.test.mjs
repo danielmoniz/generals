@@ -8,8 +8,10 @@ import {fileURLToPath} from 'node:url';
 import {DatabaseSync} from 'node:sqlite';
 import {Miniflare} from 'miniflare';
 import {createMatch} from '../headless/generated.mjs';
+import {decodeDomainRecord,STORAGE_VERSION} from './domain-storage-codec.mjs';
 const here=dirname(fileURLToPath(import.meta.url));
 const options={map_size:'tiny',fire:true,fog_of_war:true,city_based_supply:true,location:'test'};
+function recordDigest(text){let a=2166136261,b=0x9e3779b9;for(let i=0;i<text.length;i++){const n=text.charCodeAt(i);a=Math.imul(a^n,16777619);b=Math.imul(b^n,2246822519);}return text.length+':'+(a>>>0).toString(16)+':'+(b>>>0).toString(16);}
 const tokens=[randomBytes(32).toString('hex'),randomBytes(32).toString('hex')];
 const fixture={room:{seed:7,options,tokens}};
 function runtime(persist,compact,caseFixture=fixture) {
@@ -63,13 +65,15 @@ test('local-only domain checkpoint survives true eviction, rejoin, corruption an
     mf=runtime(persist,true);await open();await close();const after=await inspectDomain(persist,seq);assert.deepEqual(after.events,lastEvents);assert.equal(after.rows.length,0,'invalid derived checkpoint was not removed');mf=runtime(persist,true);await open();
   }
   try{
-    await open();await turns(4);await close();const initial=await inspectDomain(persist,seq);assert.equal(initial.rows.length,1);assert.equal(initial.rows[0].version,1);const storedSeq=initial.rows[0].through_seq;
+    await open();await turns(4);await close();const initial=await inspectDomain(persist,seq);assert.equal(initial.rows.length,1);assert.equal(initial.rows[0].version,STORAGE_VERSION);const storedSeq=initial.rows[0].through_seq;
+    // A row from the previously deployed raw v1 writer still restores exactly.
+    await inspectDomain(persist,seq,(db,rows)=>{const raw=JSON.stringify(decodeDomainRecord(rows[0].record,rows[0].version));db.prepare('UPDATE state_checkpoints SET version=1,record=?,record_digest=?').run(raw,recordDigest(raw))});
     mf=runtime(persist,true);await open();await close();const valid=await inspectDomain(persist,seq);assert.deepEqual(valid.events,initial.events);assert.equal(valid.rows[0].through_seq,storedSeq,'valid state checkpoint fell back');
     mf=runtime(persist,true);await open();
     // Evict the actual local DO without disconnecting existing peers.
     await mf.unsafeEvictDurableObject('', 'GeneralsRoom',{name:'room',webSockets:'hibernate'});
     let side=frames[0].view.turn,cmd=frames[side].view.actions.find(a=>a.kind==='move');assert(cmd);await act(side,cmd);
-    await checkpointThenCorrupt((db)=>db.prepare('UPDATE state_checkpoints SET record=?').run('{"broken":true}'));
+    await checkpointThenCorrupt((db)=>{const invalid=JSON.stringify({codec:2,shapes:[['__proto__']],data:[0,1]});db.prepare('UPDATE state_checkpoints SET version=2,record=?,record_digest=?').run(invalid,recordDigest(invalid))});
     await turns(3);await checkpointThenCorrupt((db)=>db.prepare('UPDATE state_checkpoints SET rules_hash=?').run('incompatible-rules'));
     await turns(3);await checkpointThenCorrupt((db)=>db.prepare('UPDATE state_checkpoints SET prefix_digest=?').run('bad-prefix'));
     await turns(3);await checkpointThenCorrupt((db)=>db.prepare('UPDATE turn_checkpoints SET record=? WHERE through_seq=(SELECT MIN(through_seq) FROM turn_checkpoints)').run('{"bad":true}'));
@@ -87,8 +91,8 @@ test('domain storage is local opt-in only and cannot be enabled on hosted policy
 });
 
 
-test('Small Black Forest bridge checkpoint writes and survives hibernation and corrupt-record fallback',{timeout:240000},async()=>{
-  const seed=2026,options={map_size:'small',location:'black_forest',factions:['mongols','romans'],fog_of_war:true,city_based_supply:false,advanced_victory:false};
+for(const [size,seed] of [['small',2026],['large',42]])test(size+' Black Forest packed checkpoint writes and survives hibernation and corrupt-record fallback',{timeout:240000},async()=>{
+  const options={map_size:size,location:'black_forest',factions:['mongols','romans'],fog_of_war:true,city_based_supply:false,advanced_victory:false};
   const caseFixture={room:{seed,options,tokens}},persist=await mkdtemp(join(tmpdir(),'generals-domain-bridge-'));
   let mf=runtime(persist,true,caseFixture),peers,frames,seq=0;
   const reference=createMatch(seed,options,{recordTrace:false,compactTurns:true});
@@ -100,7 +104,12 @@ test('Small Black Forest bridge checkpoint writes and survives hibernation and c
   try{
     await open();await turns(4);await close();
     const initial=await inspectDomain(persist,seq);assert.equal(initial.rows.length,1);
-    assert(JSON.parse(initial.rows[0].record).terrain.flat().some(t=>t.kind==='Bridge'&&t.data.is_supply_route===false));
+    const canonical=decodeDomainRecord(initial.rows[0].record,initial.rows[0].version);
+    if(size==='small')assert(canonical.terrain.flat().some(t=>t.kind==='Bridge'&&t.data.is_supply_route===false));
+    if(size==='large')assert.equal(canonical.terrain.flat().length,920);
+    assert.equal(initial.rows[0].version,STORAGE_VERSION);
+    assert(Buffer.byteLength(initial.rows[0].record)<786432);
+    if(size==='large')assert(Buffer.byteLength(JSON.stringify(canonical))>786432);
     assert(initial.rows[0].through_seq>=10);
     mf=runtime(persist,true,caseFixture);await open();
     await mf.unsafeEvictDurableObject('', 'GeneralsRoom',{name:'room',webSockets:'hibernate'});
@@ -112,6 +121,6 @@ test('Small Black Forest bridge checkpoint writes and survives hibernation and c
     await inspectDomain(persist,seq,db=>db.prepare('UPDATE state_checkpoints SET record=?').run('{"broken":true}'));
     mf=runtime(persist,true,caseFixture);await open();await close();
     const recovered=await inspectDomain(persist,seq);assert.deepEqual(recovered.events,survived.events);assert.equal(recovered.rows.length,0);
-    console.log(JSON.stringify({bridgeSmallEvents:seq,checkpointSeq:valid.rows[0].through_seq,trueHibernation:true,corruptionFallback:true}));
+    console.log(JSON.stringify({bridgeSize:size,bridgeEvents:seq,checkpointSeq:valid.rows[0].through_seq,trueHibernation:true,corruptionFallback:true}));
   }finally{if(peers)for(const p of peers)try{p.ws.close()}catch{};await mf.dispose().catch(()=>{});await rm(persist,{recursive:true,force:true});}
 });
