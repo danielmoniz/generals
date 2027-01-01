@@ -41,7 +41,7 @@ function render(){
   if(!frame)return;
   const v=frame.view;
   $('layout').hidden=false;
-  $('status').textContent='Player '+(v.side+1)+' • '+(v.winner===null?'Turn '+(v.turnCount+1)+' / Player '+(v.turn+1):'Winner: Player '+(v.winner+1));
+  $('status').textContent='Player '+(v.side+1)+' • '+(v.winner===null?'Turn '+(v.turnCount+1)+' / Player '+(v.turn+1):v.winner==='draw'?'Draw — both players defeated':'Winner: Player '+(v.winner+1));
   $('status').dataset.seq=String(frame.seq);$('status').dataset.side=String(v.side);
   $('status').dataset.turn=String(v.turn);$('status').dataset.winner=String(v.winner);
   if(!v.own.some(u=>u.id===selected))selected=v.own[0]?.id;

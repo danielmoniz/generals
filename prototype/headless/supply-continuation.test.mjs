@@ -15,12 +15,16 @@ test('seed42 small city-supply game survives final army disbandment and reaches 
   match.perform(1,{kind:'endTurn'});
   assert.equal(match.log.length,104);assert.deepEqual(match.observe(0).will,[0,16.78993751653675]);
   assert.equal(match.observe(0).own.length,0);assert.equal(match.observe(1).own.length,1);
-  assert.equal(match.observe(0).winner,null);
-  match.perform(0,{kind:'endTurn'});
+  // Final army disbanded during resolution: victory must already be terminal,
+  // not require the player with zero armies to press End turn.
   assert.equal(match.observe(0).winner,1);assert.equal(match.observe(1).winner,1);
+  for(const side of [0,1]){
+    assert.deepEqual(match.observe(side).actions,[]);
+    assert.throws(()=>match.perform(side,{kind:'endTurn'}),/game-over/);
+  }
   assert.ok(match.completedTurns.length>0);
   const restored=restoreCompactMatch(42,options,match.log,match.completedTurns,{recordTrace:false,compactTurns:true});
   assert.deepEqual(restored.snapshot(),match.snapshot());
   for(const side of [0,1])assert.deepEqual(restored.observe(side),match.observe(side));
-  assert.equal(restored.log.length,105);
+  assert.equal(restored.log.length,104);
 });

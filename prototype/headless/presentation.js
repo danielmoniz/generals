@@ -18,6 +18,10 @@ Crafty.support = {setter:true, defineProperty:true};
   var activeScene;
   Crafty.scene = function(name, enter, exit){
     if(enter){scenes[name]={enter:enter,exit:exit};return;}
+    // The legacy Victory scene is a presentation transition which destroys
+    // all map entities. The authoritative model must keep its final board,
+    // survivor information and fog-of-war for the terminal read-only view.
+    if(name==='Victory')return;
     if(activeScene && scenes[activeScene].exit) scenes[activeScene].exit.call(Crafty());
     if(activeScene) Crafty('2D').destroy();
     activeScene=name;

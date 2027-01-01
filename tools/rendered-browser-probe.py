@@ -12,7 +12,7 @@ def move_for(view,unit):
     if not moves:return None
     return min(moves,key=lambda a:(abs(a['target']['x']-view['size']['width']/2),
       abs(a['target']['y']-view['size']['height']/2),a['target']['x'],a['target']['y']))
-def run(seed,port,fire,screenshots=None,dynamic=False,planning=False,admin=False):
+def run(seed,port,fire,screenshots=None,dynamic=False,planning=False,admin=False,feedback=False):
     env={**os.environ,'PORT':str(port),'GENERALS_TEST_SEED':str(seed),'GENERALS_TEST_FIRE':str(fire).lower()}
     with open(f'/tmp/generals-rendered-{port}.log','w') as log:
         server=subprocess.Popen(['node','prototype/room/local-match-server.mjs'],cwd=ROOT,env=env,stdout=subprocess.PIPE,stderr=log,text=True)
@@ -63,13 +63,22 @@ def run(seed,port,fire,screenshots=None,dynamic=False,planning=False,admin=False
                 if screenshots:
                     screenshots.mkdir(parents=True,exist_ok=True)
                     pages[0].locator('#game').screenshot(path=screenshots/f'{"dynamic" if dynamic else "fire" if fire else "no-fire"}-initial.png')
+                battle_markers=0
                 def verify():
-                    nonlocal private
+                    nonlocal private,battle_markers
                     for side,f in enumerate(frames):
                         assert f['type']=='state' and f['seq']==seq
                         view=f['view'];assert view['side']==side
                         assert all(u['side']==side for u in view['own'])
                         assert all(u['side']!=side and 'plannedPath' not in u and 'supply' not in u for u in view['enemies'])
+                        for army in view['own']+view['enemies']:
+                            if not army['battle']:continue
+                            tile=pages[side].locator(f'.tile[data-x="{army["at"]["x"]}"][data-y="{army["at"]["y"]}"]')
+                            if tile.locator('.unit-sprite').count():
+                                marker=tile.locator('.battle-marker');assert marker.count()==1
+                                assert marker.evaluate("e=>e.getBoundingClientRect().width < e.parentElement.getBoundingClientRect().width/2")
+                                assert 'Battle in progress' in tile.get_attribute('aria-label')
+                                battle_markers+=1
                         o=view['overlays']
                         assert all(view['terrain'][a['at']['x']][a['at']['y']]['visible'] for a in o['enemyMoves']+o['retreatBlocks'])
                         assert all(view['terrain'][p['x']][p['y']]['visible'] for p in o['supplyReach'])
@@ -155,6 +164,34 @@ def run(seed,port,fire,screenshots=None,dynamic=False,planning=False,admin=False
                     print(json.dumps({'planningUI':True,'accepted':seq,'initialPathLength':len(prefix),'winner':1,'errors':errors}),flush=True)
                     for b in browsers:b.close()
                     return
+                if feedback:
+                    # Seed 7 uses original legal centreward moves; first sack is
+                    # a partial town depletion. Exercise actual server and UI.
+                    for turn in range(8):
+                        side=frames[0]['view']['turn'];view=frames[side]['view'];page=pages[side]
+                        sack=next((a for a in view['actions'] if a['kind']=='unitAction' and a['action']=='sack'),None)
+                        if sack:
+                            unit=next(u for u in view['own'] if u['id']==sack['unitId']);x,y=unit['at']['x'],unit['at']['y']
+                            before=view['terrain'][x][y]['supply']
+                            page.locator('[data-unit="'+unit['id']+'"]').click()
+                            page.locator('#plan-mode').click()
+                            page.locator(f'.tile[data-x="{x}"][data-y="{y}"]').click()
+                            page.locator('#plan-mode').click()
+                            assert 'Settlement supply stores:' in page.locator('#tile-info').inner_text()
+                            act(side,sack)
+                            after=frames[side]['view']['terrain'][x][y]
+                            assert 0<after['supply']<before and not after['sacked']
+                            summary=page.locator('#action-result').inner_text()
+                            assert 'Sack:' in summary and 'Stores remain' in summary and 'Your army supply:' in summary,summary
+                            assert 'Settlement supply stores:' in page.locator('#tile-info').inner_text()
+                            print(json.dumps({'sackUI':True,'beforeStores':before,'afterStores':after['supply'],'sacked':after['sacked'],'accepted':seq,'errors':errors}),flush=True)
+                            for b in browsers:b.close()
+                            return
+                        for unit in list(view['own']):
+                            move=move_for(frames[side]['view'],unit)
+                            if move:act(side,move,right=True)
+                        act(side,{'kind':'endTurn'})
+                    raise AssertionError('Expected a legal partial sack in seed 7')
                 for turn in range(40):
                     if frames[0]['view']['winner'] is not None:break
                     side=frames[0]['view']['turn']
@@ -174,6 +211,12 @@ def run(seed,port,fire,screenshots=None,dynamic=False,planning=False,admin=False
                 if not dynamic:
                     assert winners[0] is not None and winners[0]==winners[1],winners
                     assert bool(fires)==fire
+                    for side,page in enumerate(pages):
+                        assert page.locator('#terminal-result').is_visible()
+                        expected='Victory' if winners[0]==side else 'Defeat' if winners[0] in (0,1) else 'Draw'
+                        assert expected in page.locator('#terminal-result').inner_text()
+                        assert page.locator('#end-turn').is_disabled() and page.locator('#surrender').is_disabled()
+                    assert battle_markers>0
                 assert private and len(assets)>4,(private,len(assets))
                 if screenshots:pages[0].locator('#game').screenshot(path=screenshots/f'{"dynamic" if dynamic else "fire" if fire else "no-fire"}-end.png')
                 if admin:
@@ -188,9 +231,10 @@ if __name__=='__main__':
     subprocess.run(['node','prototype/headless/build.cjs'],cwd=ROOT,check=True)
     subprocess.run(['node','prototype/room/build-assets.cjs'],cwd=ROOT,check=True)
     p=argparse.ArgumentParser();p.add_argument('--seed',type=int,default=42);p.add_argument('--port',type=int,default=5085)
-    p.add_argument('--fire',choices=['yes','no','both'],default='both');p.add_argument('--screenshots',type=Path);p.add_argument('--dynamic',action='store_true');p.add_argument('--planning',action='store_true');p.add_argument('--admin',action='store_true')
+    p.add_argument('--fire',choices=['yes','no','both'],default='both');p.add_argument('--screenshots',type=Path);p.add_argument('--dynamic',action='store_true');p.add_argument('--planning',action='store_true');p.add_argument('--admin',action='store_true');p.add_argument('--feedback',action='store_true')
     a=p.parse_args()
-    if a.planning:run(a.seed,a.port,True,a.screenshots,planning=True)
+    if a.feedback:run(7,a.port,False,a.screenshots,feedback=True)
+    elif a.planning:run(a.seed,a.port,True,a.screenshots,planning=True)
     elif a.dynamic or a.admin:run(a.seed,a.port,True,a.screenshots,True,admin=a.admin)
     else:
         for fire in [False,True]:

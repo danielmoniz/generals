@@ -49,5 +49,6 @@ jobs:
           /tmp/generals-ci/bin/python tools/rendered-browser-probe.py --fire both
           /tmp/generals-ci/bin/python tools/rendered-browser-probe.py --planning
           /tmp/generals-ci/bin/python tools/rendered-browser-probe.py --admin
+          /tmp/generals-ci/bin/python tools/rendered-browser-probe.py --feedback
           /tmp/generals-ci/bin/python tools/ordered-action-wire-probe.py
           /tmp/generals-ci/bin/python tools/legacy-layer-probe.py

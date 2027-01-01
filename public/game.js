@@ -155,6 +155,14 @@ Game = {
 
     var victory = Victory.checkVictoryConditions();
     Output.updateVictoryBar();
+    // Supply, fire and battle resolution can cross the victory threshold.
+    // Finish this same half-turn rather than handing a defeated player a turn.
+    if (victory !== false) {
+      this.end(victory);
+      GameActions.endGame(victory);
+      console.timeEnd('nextTurn');
+      return false;
+    }
 
     UI.gameInProgress();
     Output.updateStatusBar();
@@ -181,7 +189,8 @@ Game = {
   },
 
   end: function(winner) {
-    this.player_winner = winner;
+    if (this.player_winner !== undefined) return;
+    this.player_winner = winner === undefined ? 'draw' : winner;
     Crafty.scene('Victory');
   },
 
@@ -211,7 +220,7 @@ Game = {
         this.sendMovesCallback(moves);
       }
       this.nextTurn();
-      this.nextTurn();
+      if (this.player_winner === undefined) this.nextTurn();
 
     } else if ((Game.player + 2 - 0.5) % 2 == Game.turn % 2) {
       this.nextTurn();
@@ -229,8 +238,8 @@ Game = {
 
     this.loadOnline(moves);
     this.nextTurn();
-    // Go right to the next player's turn - skip in-between' turn
-    this.nextTurn();
+    // Go right to the next player's turn only if resolution did not end the game.
+    if (this.player_winner === undefined) this.nextTurn();
 
     Output.printBattles(this.finished_battles);
     Crafty.trigger('RenderScene');

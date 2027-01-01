@@ -259,3 +259,26 @@ planned-route dot, and switches routes on unit selection: added a browser
 regression ensuring previous routes cannot mask another unit's legal tiles.
 No pathfinding, action, RNG, or gameplay logic changed. This presentation
 source change affects the generated rules hash; do not replace active rooms.
+
+
+## Immediate terminal resolution and clearer orders
+
+A synthetic city-supply regression now ends the game during the same
+half-turn that the final opposing army disbands. Both players see the same
+winner, the final board and own survivors remain available, both legal-action
+lists are empty, and compact replay reproduces the terminal result. The older
+match required a player with no armies to take another turn. A distinct draw
+result likewise prevents an ongoing-game ambiguity after mutual collapse.
+
+The authoritative rendered client now exposes the match outcome and final will
+to fight, keeps the final board visible, and disables orders when complete.
+A smaller battle badge preserves the army artwork; an inspection label
+identifies the unit and battle status. A real rendered synthetic Sack action
+on a visible town verifies a partial 7,500 → 1,500 supply-store change without
+falsely calling the settlement fully sacked. The rule for depletion is
+unchanged. An unresolved order is never resent automatically; the client offers
+reconnect guidance to verify its authoritative result.
+
+No rule changes to resource generation, fire spread, army sprites or Sack
+effects. As with all changes to the rule bundle, use a fresh room rather than
+changing existing match rules.

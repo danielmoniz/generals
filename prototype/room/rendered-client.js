@@ -10,6 +10,8 @@ const roads={
   spr_road_no_bottom:[2,1],spr_road_no_left:[3,1],spr_road_all:[0,2]
 };
 let ws=null,frame=null,selected=null,inspected=null,pending=false,connected=false,planningMode=false;
+let pendingOrder=null,pendingTimer=null,actionFeedback='';
+function clearPending(){clearTimeout(pendingTimer);pendingTimer=null;pendingOrder=null;pending=false;}
 const messages={
   'unauthorized':'The room or credential is invalid or expired.',
   'setup-expired':'The setup key has expired. Request a replacement from the host.',
@@ -21,6 +23,7 @@ const messages={
   'prototype-event-limit':'This prototype match reached its event limit.',
   'frame-limit':'The resulting state exceeds the configured match limit.',
   'invalid-action':'That order is unavailable. Choose a current legal action.',
+  'action-failed':'The server could not safely complete that order. Reconnect to check the latest state.',
   'wrong-turn':'Wait for your turn.',
   'stale-seq':'The match changed. Use the latest displayed state.'
 };
@@ -39,7 +42,7 @@ function spriteName(u,v){
   return /^[a-z_]+$/.test(name)?'assets/unit_sprites/'+name+'.png':null;
 }
 function image(u,v,cls){
-  const src=spriteName(u,v),node=el('img',undefined,cls);node.alt='';
+  const src=spriteName(u,v),node=el('img',undefined,cls);node.alt=u.type||'Army';
   if(src)node.src=assets+src;return node;
 }
 function dynamic(tile){return tile.visible?tile:(tile.lastKnown||{})}
@@ -54,7 +57,10 @@ function ownSelected(){return frame?.view.own.find(u=>u.id===selected)}
 function canAct(){return connected&&!pending&&frame?.view.winner===null&&frame.view.turn===frame.view.side}
 function send(command){
   if(!frame||pending||!connected||ws?.readyState!==1)return;
-  pending=true;$('error').textContent='';ws.send(JSON.stringify({seq:frame.seq,command}));render();
+  pending=true;pendingOrder={seq:frame.seq,command,before:frame.view};actionFeedback='';$('error').textContent='';
+  try{ws.send(JSON.stringify({seq:frame.seq,command}));}catch{clearPending();$('error').textContent='Connection lost. Reconnect to check the latest state.';render();return}
+  pendingTimer=setTimeout(()=>{if(pending)$('error').textContent='Still waiting for the server. Disconnect and rejoin to check whether the order was accepted; do not resend automatically.';},12000);
+  render();
 }
 function selectUnit(id){selected=id;planningMode=false;render()}
 function target(x,y,queue=false){
@@ -102,7 +108,7 @@ function drawTile(v,x,y,moves,path,overlays){
   if(unit&&$('overlay-units').checked){
     const node=image(unit,v,'unit-sprite');b.append(node);
     art(b,'assets/player_indicators.png',2,1,unit.side,0,4);
-    if(unit.battle)art(b,'assets/Combat2.png',1,1,0,0,5);
+    if([...own,...enemy].some(u=>u.battle))art(b,'assets/Combat2.png',1,1,0,0,5).classList.add('battle-marker');
     if(own.length+enemy.length>1)b.append(el('span',String(own.length+enemy.length),'unit-badge'));
   }
   if(tile.visible&&$('overlay-sight').checked){
@@ -122,7 +128,8 @@ function drawTile(v,x,y,moves,path,overlays){
   if(own.some(u=>u.id===selected))b.classList.add('selected');
   if(inspected?.x===x&&inspected?.y===y)b.classList.add('inspected');
   const title=[tile.name||tile.type,'('+x+','+y+')',tile.visible?'Visible':'Last known terrain',
-    ...own.map(u=>u.name+' (own)'),...enemy.map(u=>(u.name||u.type)+' (visible enemy)')].join(' · ');
+    ...own.map(u=>u.name+' (own '+u.type+')'),...enemy.map(u=>(u.name||u.type)+' (visible enemy '+u.type+')'),
+    [...own,...enemy].some(u=>u.battle)?'Battle in progress':null].filter(Boolean).join(' · ');
   b.title=title;b.setAttribute('aria-label',title+(hasMove?' · legal move':''));
   // A long path request is only a request; server determines legality using
   // the same player-knowledge pathfinder. Nothing here fabricates legal paths.
@@ -146,7 +153,13 @@ function render(){
   const v=frame.view;$('game').hidden=false;
   if(!v.own.some(u=>u.id===selected))selected=v.own[0]?.id;
   const colors=['Blue','White'],win=v.winner;
-  $('status').textContent=!connected?'Disconnected — resume with your player token':win!==null?colors[win]+' wins':colors[v.side]+' • Turn '+(v.turnCount+1)+' • '+colors[v.turn]+' to move';
+  const faction=side=>(v.factions?.[side]||colors[side]).replace(/^./,c=>c.toUpperCase());
+  const outcome=win==='draw'?'Draw — both sides defeated':win!==null?(win===v.side?'Victory — ':'Defeat — ')+faction(win)+' wins':'';
+  $('status').textContent=!connected?'Disconnected — resume with your player token':win!==null?outcome:pending?'Submitting order…':colors[v.side]+' • Turn '+(v.turnCount+1)+' • '+colors[v.turn]+' to move';
+  $('terminal-result').hidden=win===null;
+  $('terminal-result').textContent=win===null?'':outcome+' • Final will to fight: '+colors[0]+' '+Math.round(v.will[0])+'%, '+colors[1]+' '+Math.round(v.will[1])+'%. Leave this match to start or join another.';
+  $('disconnect').textContent=win===null?'Disconnect':'Leave match';
+  $('action-result').textContent=actionFeedback;
   $('status').dataset.seq=String(frame.seq);$('status').dataset.side=String(v.side);$('status').dataset.turn=String(v.turn);$('status').dataset.winner=String(win);
   const wind=v.weather.wind||[0,0],windNames={'0,-1':'↑','1,-1':'↗','1,0':'→','1,1':'↘','0,1':'↓','-1,1':'↙','-1,0':'←','-1,-1':'↖','0,0':'calm'};
   $('weather').textContent=(v.weather.rain?'Rain':'Dry')+' · Wind '+(windNames[wind.join(',')]||'—');updateWill(v);
@@ -190,8 +203,9 @@ function render(){
       const known=dynamic(tile);
       $('tile-info').append(el('strong',(tile.name||tile.type)+' ('+x+','+y+')'),el('div',tile.visible?'Visible now':'Remembered terrain'));
       if([0,1].includes(known.owner))$('tile-info').append(el('div','Owner: '+colors[known.owner]));
-      if(known.fire||known.ruined||known.pillaged)$('tile-info').append(el('div',[known.fire?'Fire':null,known.ruined?'Ruined':null,known.pillaged?'Pillaged':null].filter(Boolean).join(' · ')));
-      for(const enemy of v.enemies.filter(e=>e.at.x===x&&e.at.y===y))$('tile-info').append(el('div',(enemy.name||enemy.type)+' · '+enemy.type+' · '+(enemy.active??enemy.quantity)+'/'+enemy.quantity+' active'));
+      if(known.fire||known.ruined||known.pillaged||known.sacked)$('tile-info').append(el('div',[known.fire?'Fire':null,known.sacked?'Fully sacked':known.ruined?'Ruined':null,known.pillaged?'Pillaged':null].filter(Boolean).join(' · ')));
+      if(tile.visible&&['City','Town'].includes(tile.type)&&Number.isFinite(tile.supply))$('tile-info').append(el('div','Settlement supply stores: '+Math.round(tile.supply).toLocaleString()));
+      for(const army of [...v.own,...v.enemies].filter(e=>e.at.x===x&&e.at.y===y))$('tile-info').append(el('div',(army.name||army.type)+' · '+army.type+' · '+(army.active??army.quantity)+'/'+army.quantity+' active · '+(army.side===v.side?'Own':'Enemy')+(army.battle?' · In battle':'')));
       if(canAct()&&u&&tile.passable!==false){
         const move=moves.has(x+','+y),here=u.at.x===x&&u.at.y===y,clear=actions.some(a=>a.kind==='clearMove');
         if((move||u.canPlan)&&!here){const b=el('button',move?'Move here':'Plan route');b.id='move-here';b.onclick=()=>target(x,y);$('tile-actions').append(b)}
@@ -202,8 +216,9 @@ function render(){
   }else $('tile-info').append(el('span','Select a tile to inspect terrain and visible armies.'));
   $('actions').replaceChildren();
   for(const a of actions.filter(a=>a.kind!=='move')){
-    const label=a.kind==='clearMove'?'Clear route':a.action?.replaceAll('_',' ')||a.kind;
+    const label=a.kind==='clearMove'?'Clear route':a.action==='sack'?'Sack settlement':a.action?.replaceAll('_',' ')||a.kind;
     const b=el('button',label);b.dataset.action=a.action||a.kind;b.disabled=!canAct();b.onclick=()=>send(a);$('actions').append(b);
+    if(a.action==='sack')b.title='Take settlement supplies, using half your maximum movement. It is fully sacked and ruined once its stores are exhausted.';
   }
   $('end-turn').disabled=!canAct()||!v.actions.some(a=>a.kind==='endTurn');
   $('surrender').disabled=!connected||pending||win!==null||!v.capabilities?.surrender;
@@ -217,11 +232,22 @@ function render(){
       $('recent-battles').append(report);
     }
   }
-  $('turn-hint').textContent=win!==null?'Game complete.':v.turn===v.side?'Order your units and end the turn.':'Waiting for the other player. Live opponent positions are hidden.';
+  $('turn-hint').textContent=win!==null?'Game complete. No further orders can be given.':pending?'Waiting for an authoritative response.':v.turn===v.side?'Order your units and end the turn.':'Waiting for the other player. Live opponent positions are hidden.';
+}
+// Report observed changes from the authoritative next frame, not an optimistic
+// simulation. Only the player's own unit and currently visible settlement are used.
+function reportOrder(order,next){
+  if(!order||next.seq!==order.seq+1||order.command.kind!=='unitAction'||order.command.action!=='sack')return '';
+  const before=order.before,prior=before.own.find(u=>u.id===order.command.unitId),after=next.view.own.find(u=>u.id===order.command.unitId);
+  if(!prior)return '';
+  const {x,y}=prior.at,oldTile=before.terrain[x]?.[y],newTile=next.view.terrain[x]?.[y];
+  if(!oldTile?.visible||!newTile?.visible||!Number.isFinite(oldTile.supply)||!Number.isFinite(newTile.supply))return '';
+  const fmt=n=>Math.round(n).toLocaleString();
+  return 'Sack: '+fmt(oldTile.supply)+' → '+fmt(newTile.supply)+' settlement supplies. '+(newTile.sacked?'Fully sacked; settlement ruined.':'Stores remain; settlement not yet fully sacked.')+(after?' Your army supply: '+fmt(prior.supply)+' → '+fmt(after.supply)+'.':'');
 }
 function connect(){
   if(ws&&ws.readyState<2)ws.close();
-  frame=null;selected=null;inspected=null;pending=false;connected=false;planningMode=false;
+  clearPending();actionFeedback='';frame=null;selected=null;inspected=null;connected=false;planningMode=false;
   $('error').textContent='';$('game').hidden=true;$('connect').disabled=true;
   const room=$('room').value.trim(),token=$('token').value.trim();
   if(!/^[a-zA-Z0-9_-]{1,64}$/.test(room)||!token){$('error').textContent='Enter a valid room and private token.';$('connect').disabled=false;return}
@@ -231,8 +257,8 @@ function connect(){
   ws=socket;
   socket.onmessage=e=>{
     if(ws!==socket)return;
-    const msg=JSON.parse(e.data);pending=false;
-    if(msg.type==='state'){frame=msg;connected=true;$('setup-grid').hidden=true;$('error').textContent='';if(!$('admin-room').value)$('admin-room').value=room}
+    const msg=JSON.parse(e.data);const order=pendingOrder;clearPending();
+    if(msg.type==='state'){if(order)actionFeedback=reportOrder(order,msg);frame=msg;connected=true;$('setup-grid').hidden=true;$('error').textContent='';if(!$('admin-room').value)$('admin-room').value=room}
     else {
       $('error').textContent=messageFor(msg.error);
       if(['credential-expired-or-revoked','room-expired-or-deleted','room-deleted'].includes(msg.error)){
@@ -242,7 +268,7 @@ function connect(){
     render();
   };
   socket.onerror=()=>{if(ws===socket){$('error').textContent='Unable to connect. Check the room and player token.';$('connect').disabled=false}};
-  socket.onclose=e=>{if(ws===socket){connected=false;pending=false;$('setup-grid').hidden=false;$('connect').disabled=false;if(e.reason)$('error').textContent=messageFor(e.reason);render()}};
+  socket.onclose=e=>{if(ws===socket){connected=false;clearPending();$('setup-grid').hidden=false;$('connect').disabled=false;if(e.reason)$('error').textContent=messageFor(e.reason);render()}};
 }
 $('join-form').onsubmit=e=>{e.preventDefault();connect()};
 $('disconnect').onclick=()=>{if(ws)ws.close()};

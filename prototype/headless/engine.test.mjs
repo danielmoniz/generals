@@ -42,8 +42,21 @@ test('seed 42 self-play with and without fire reaches natural victory; replay co
   }
   assert.equal(fire.snapshot().winner,1);
   assert.equal(dry.snapshot().winner,1);
-  assert.equal(fire.trace.length,17);
-  assert.equal(dry.trace.length,15);
+  // Victory is emitted on the half-turn that crosses the ratio; no empty
+  // extra turn for the losing player. Keep RNG counts and surviving model.
+  assert.equal(fire.trace.length,15);
+  assert.equal(dry.trace.length,13);
+  assert.equal(fire.log.length,38);
+  assert.equal(dry.log.length,31);
+  for(const match of [fire,dry]){
+    assert.ok(match.snapshot().will[1]>3*match.snapshot().will[0]);
+    assert.ok(match.observe(1).own.length>0,'terminal projection retains survivors');
+    for(const side of [0,1]){
+      assert.deepEqual(match.observe(side).actions,[]);
+      assert.equal(match.observe(side).capabilities.surrender,false);
+      assert.throws(()=>match.perform(side,{kind:'endTurn'}),/game-over/);
+    }
+  }
   assert.equal(fire.snapshot().rng.count,40);
   assert.equal(dry.snapshot().rng.count,10);
   assert.deepEqual(fire.trace,restored.trace);
