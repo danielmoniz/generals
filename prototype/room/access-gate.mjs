@@ -34,7 +34,7 @@ export function createAccessGate({fetchKeys=globalThis.fetch,now=()=>Date.now()}
     if(cache?.issuer===issuer&&cache.until>now())return cache.keys;
     if(pending?.issuer===issuer)return pending.promise;
     const promise=(async()=>{
-      const response=await fetchKeys(issuer+'/cdn-cgi/access/certs',{redirect:'error'});
+      const response=await fetchKeys(issuer+'/cdn-cgi/access/certs',{redirect:'manual'});
       if(!response.ok)throw Error('keys-unavailable');
       const value=await response.json();
       if(!Array.isArray(value.keys)||!value.keys.length||value.keys.length>20)throw Error('invalid-keys');

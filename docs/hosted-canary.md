@@ -118,7 +118,10 @@ are unchanged, and player-specific room tokens remain independently required.
 An established socket is governed by the existing room token/expiry checks;
 Access JWT checks run at each connection or reconnect, not each WS message.
 
-Run `npm run test:access` before bundling the hosted entry. The suite uses
-locally generated RSA keys and mocked JWKS only; it does not prove edge Access,
-actual hosted WebSockets, or free-tier latency. Keep route disabled until
+Run `npm run test:access` before bundling the hosted entry. The standalone suite uses
+locally generated RSA keys and mocked JWKS. The room suite also boots the
+actual hosted entry in local workerd with mock JWKS, checks every route,
+private asset cache headers, independent setup/player credentials and
+WebSocket 101. Neither suite proves edge Access, actual hosted WebSockets,
+or free-tier latency. Keep route disabled until
 privacy checks and the owner-only connectivity test are verified.
