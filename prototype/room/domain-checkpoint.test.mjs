@@ -12,10 +12,10 @@ const here=dirname(fileURLToPath(import.meta.url));
 const options={map_size:'tiny',fire:true,fog_of_war:true,city_based_supply:true,location:'test'};
 const tokens=[randomBytes(32).toString('hex'),randomBytes(32).toString('hex')];
 const fixture={room:{seed:7,options,tokens}};
-function runtime(persist,compact) {
+function runtime(persist,compact,caseFixture=fixture) {
   return new Miniflare({modules:true,modulesRoot:resolve(here,'../..'),scriptPath:join(here,'generals-worker.mjs'),
     compatibilityDate:'2026-01-01',compatibilityFlags:['web_socket_auto_reply_to_close'],durableObjects:{GENERALS_ROOMS_DO:{className:'GeneralsRoom',useSQLite:true}},
-    durableObjectsPersist:persist,bindings:{GENERALS_ROOMS:JSON.stringify(fixture),GENERALS_COMPACT_TURNS:'1',GENERALS_DOMAIN_CHECKPOINTS:'1'}});
+    durableObjectsPersist:persist,bindings:{GENERALS_ROOMS:JSON.stringify(caseFixture),GENERALS_COMPACT_TURNS:'1',GENERALS_DOMAIN_CHECKPOINTS:'1'}});
 }
 async function connect(mf,side){
   const res=await mf.dispatchFetch('http://localhost/room/room',{headers:{Upgrade:'websocket',Authorization:'Bearer '+tokens[side]}});
@@ -84,4 +84,34 @@ test('domain storage is local opt-in only and cannot be enabled on hosted policy
   assert.equal(statements({GENERALS_DOMAIN_CHECKPOINTS:'1',GENERALS_HOSTED:'1'}).length,1);
   assert.equal(statements({GENERALS_DOMAIN_CHECKPOINTS:'1',GENERALS_COMPACT_TURNS:'0'}).length,1);
   assert.equal(statements({GENERALS_DOMAIN_CHECKPOINTS:'1'}).length,2);
+});
+
+
+test('Small Black Forest bridge checkpoint writes and survives hibernation and corrupt-record fallback',{timeout:240000},async()=>{
+  const seed=2026,options={map_size:'small',location:'black_forest',factions:['mongols','romans'],fog_of_war:true,city_based_supply:false,advanced_victory:false};
+  const caseFixture={room:{seed,options,tokens}},persist=await mkdtemp(join(tmpdir(),'generals-domain-bridge-'));
+  let mf=runtime(persist,true,caseFixture),peers,frames,seq=0;
+  const reference=createMatch(seed,options,{recordTrace:false,compactTurns:true});
+  function validate(){for(const side of [0,1]){assert.equal(frames[side].seq,seq);assert.deepEqual(frames[side].view,reference.observe(side,true));assert(!('checkpoint' in frames[side])&&!('state_checkpoints' in frames[side].view));}}
+  async function open(){peers=[await connect(mf,0),await connect(mf,1)];frames=await Promise.all(peers.map(p=>p.receive()));validate();}
+  async function close(){if(peers)for(const p of peers)try{p.ws.close()}catch{};peers=null;await mf.dispose();}
+  async function act(side,command){peers[side].send({seq,command});reference.perform(side,command);seq++;frames=await Promise.all(peers.map(p=>p.receive()));validate();}
+  async function turns(n,start=0){for(let i=start;i<start+n;i++){const side=reference.snapshot().side;if(i%3===0){const fire=reference.observe(side).actions.find(a=>a.kind==='unitAction'&&a.action==='start_fire');if(fire)await act(side,fire);}for(const u of frames[side].view.own){const command=chooseMove(frames[side].view,u.id);if(command)await act(side,command);}await act(side,{kind:'endTurn'});}}
+  try{
+    await open();await turns(4);await close();
+    const initial=await inspectDomain(persist,seq);assert.equal(initial.rows.length,1);
+    assert(JSON.parse(initial.rows[0].record).terrain.flat().some(t=>t.kind==='Bridge'&&t.data.is_supply_route===false));
+    assert(initial.rows[0].through_seq>=10);
+    mf=runtime(persist,true,caseFixture);await open();
+    await mf.unsafeEvictDurableObject('', 'GeneralsRoom',{name:'room',webSockets:'hibernate'});
+    await turns(2,4);await close();
+    const valid=await inspectDomain(persist,seq);assert.equal(valid.rows.length,1);
+    assert(valid.rows[0].through_seq>initial.rows[0].through_seq);assert(Buffer.byteLength(valid.rows[0].record)<786432);
+    mf=runtime(persist,true,caseFixture);await open();await close();
+    const survived=await inspectDomain(persist,seq);assert.deepEqual(survived.events,valid.events);assert.equal(survived.rows[0].through_seq,valid.rows[0].through_seq);
+    await inspectDomain(persist,seq,db=>db.prepare('UPDATE state_checkpoints SET record=?').run('{"broken":true}'));
+    mf=runtime(persist,true,caseFixture);await open();await close();
+    const recovered=await inspectDomain(persist,seq);assert.deepEqual(recovered.events,survived.events);assert.equal(recovered.rows.length,0);
+    console.log(JSON.stringify({bridgeSmallEvents:seq,checkpointSeq:valid.rows[0].through_seq,trueHibernation:true,corruptionFallback:true}));
+  }finally{if(peers)for(const p of peers)try{p.ws.close()}catch{};await mf.dispose().catch(()=>{});await rm(persist,{recursive:true,force:true});}
 });

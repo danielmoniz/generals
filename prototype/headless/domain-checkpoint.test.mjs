@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createMatch,restoreDomainMatch,restoreCompactMatch} from './generated.mjs';
+import {playTurn} from './selfplay.mjs';
 const runtime={recordTrace:false,compactTurns:true};
 const exactly=(a,b)=>{assert.deepEqual(a.snapshot(),b.snapshot());assert.deepEqual(a.log,b.log);for(const side of [0,1])assert.deepEqual(a.observe(side,true),b.observe(side,true));};
 
@@ -49,4 +50,24 @@ test('seeded Carthaginian infantry static ability is verified without serializin
   exactly(restoreDomainMatch(seed,options,m.log,m.completedTurns,record,runtime),m);
   const corrupt=structuredClone(record),u=corrupt.units.find(u=>u.unitId===infantry.unitId);u.stats.testtest=false;
   assert.throws(()=>restoreDomainMatch(seed,options,m.log,m.completedTurns,corrupt,runtime),/domain-static-ability/);
+});
+
+test('Small Black Forest bridges and supply-route fields preserve full state, private views and suffix',()=>{
+  const seed=2026,options={map_size:'small',location:'black_forest',factions:['mongols','romans'],fog_of_war:true,city_based_supply:false,advanced_victory:false};
+  const m=createMatch(seed,options,runtime);let previous=null,count=0;
+  for(let i=0;i<6;i++){
+    playTurn(m,m.snapshot().side,i%3===0);
+    const record=JSON.parse(JSON.stringify(m.exportDomainCheckpoint()));
+    assert(record.terrain.flat().some(t=>t.kind==='Bridge'&&t.data.is_supply_route===false),'fixture must contain a seeded bridge');
+    assert(Buffer.byteLength(JSON.stringify(record))<786432);
+    exactly(restoreDomainMatch(seed,options,m.log,m.completedTurns,record,runtime),m);
+    if(previous)exactly(restoreDomainMatch(seed,options,m.log,m.completedTurns,previous,runtime),m);
+    previous=record;count++;
+  }
+  assert(count===6&&m.log.length>=30);
+  exactly(restoreCompactMatch(seed,options,m.log,m.completedTurns,runtime),m);
+  const corrupt=structuredClone(previous);corrupt.terrain.flat().find(t=>t.kind==='Bridge').kind='Grass';
+  assert.throws(()=>restoreDomainMatch(seed,options,m.log,m.completedTurns,corrupt,runtime),/domain-entity-kind/);
+  const corruptRoute=structuredClone(previous);corruptRoute.terrain.flat().find(t=>t.kind==='Bridge').data.is_supply_route=true;
+  assert.throws(()=>restoreDomainMatch(seed,options,m.log,m.completedTurns,corruptRoute,runtime),/domain-supply-route/);
 });

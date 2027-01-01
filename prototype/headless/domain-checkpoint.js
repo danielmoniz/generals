@@ -6,7 +6,7 @@
     let h1=2166136261,h2=0x9e3779b9;for(let i=0;i<text.length;i++){const n=text.charCodeAt(i);h1=Math.imul(h1^n,16777619);h2=Math.imul(h2^n,2246822519);}return text.length+':'+(h1>>>0).toString(16)+':'+(h2>>>0).toString(16);
   }
   const entityFields={
-    terrain:['state','spotted','can_destroy','destroyed','visible','remaining_tile_supply','remaining_provided_supply','max_provided_supply','supplied_points','terrain_collected','owner','side','flammable','on_fire','burned','ruined','pillaged','sacked','supply_remaining','max_supply','provides_supply','supply_to_steal','move_difficulty','defense_bonus','sight_impedance'],
+    terrain:['is_supply_route','state','spotted','can_destroy','destroyed','visible','remaining_tile_supply','remaining_provided_supply','max_provided_supply','supplied_points','terrain_collected','owner','side','flammable','on_fire','burned','ruined','pillaged','sacked','supply_remaining','max_supply','provides_supply','supply_to_steal','move_difficulty','defense_bonus','sight_impedance'],
     unit:['alive','active','quantity','injured','movement','max_movement','max_supply','supply_remaining','is_supplied','happy','dissent','dissent_reasons','previous_dissent_reasons','replenished','replenishing','replenishing_supply','replenishing','stop','besieged','sieging','siege_id','losing_supply','starving','performed_actions','turn_action','action_choices','organized','charging','start_battle','start_siege_battle','battle','battle_side','lastMoveTarget','first_location','last_location','last_turn_location','start_location','last_moves','visible','z','move_target_path_list','move_target'],
     fire:['state','spotted','can_destroy','destroyed','visible','days_left','turn_started','will_spread','prob_extinguished_by_rain','prob_contained_by_rain'],
     indicator:['state','spotted','can_destroy','destroyed','visible','turn_started'],
@@ -15,7 +15,7 @@
   const gameFields=['turn','turn_count','turns_played_locally','player','player_winner','turn_actions','battle_reports','terrain_difficulty','terrain_build_difficulty','terrain_difficulty_with_roads','terrain_build_difficulty_with_roads','terrain_supply','sight_grid','spotted'];
   const victoryFields=['will_to_fight','troop_values','farm_values','city_values','town_values','forest_values','time_values','aggression','time_left','ratio_to_win'];
   const dynamicTypes=new Set(['Fire','SimpleBattle','Flag','TownBeingSacked','CityBeingSacked']);
-  const staticTypes=new Set(['Grass','Tree','Farm','City','Town','Water','Mountain','Hill','Road']);
+  const staticTypes=new Set(['Grass','Tree','Farm','City','Town','Water','Mountain','Hill','Road','Bridge']);
   // Fail closed if a new mutable field appears on a domain entity. Seeded
   // identity/configuration, known visual fields and explicitly rebuilt caches
   // are the only exclusions. This is a schema guard, not an exhaustive proof
@@ -90,7 +90,13 @@
       if(!e){Crafty.domainCounter(r.id);e=Entity.create(r.kind);if(e.getId()!==r.id)throw Error('domain-id-collision');refs.set(r.id,e);if(r.kind==='Flag'&&r.flagSide!==null)e.pickSide(r.flagSide);}
       const kind=r.kind==='SimpleBattle'?'battle':r.kind==='Fire'?'fire':'indicator';putRecord(e,r,kind);if(r.detached&&Crafty.debug()[r.id])Entity.destroy(e);
     }
-    for(const row of data.terrain)for(const r of row){const e=Game.terrain[r.at.x]?.[r.at.y];if(!e||!staticTypes.has(r.kind))throw Error('domain-tile');putRecord(e,r,'terrain');e.flag=r.flag===null?undefined:need(r.flag);if(r.flag!==null)e.stats.flag=e.flag;if(e.city_sides)e.stats.city_sides=e.city_sides;if(r.sack!==null)e.being_sacked=need(r.sack);else delete e.being_sacked;}
+    for(const row of data.terrain)for(const r of row){const e=Game.terrain[r.at.x]?.[r.at.y];if(!e||!staticTypes.has(r.kind))throw Error('domain-tile');
+      // Map generation assigns supply-road identity before the match begins.
+      // Preserve the explicit value, but do not let a checkpoint change it.
+      const hasSupplyRoute=Object.hasOwn(e,'is_supply_route');
+      if(hasSupplyRoute!==Object.hasOwn(r.data,'is_supply_route')||
+        (hasSupplyRoute&&(typeof e.is_supply_route!=='boolean'||e.is_supply_route!==r.data.is_supply_route)))throw Error('domain-supply-route');
+      putRecord(e,r,'terrain');e.flag=r.flag===null?undefined:need(r.flag);if(r.flag!==null)e.stats.flag=e.flag;if(e.city_sides)e.stats.city_sides=e.city_sides;if(r.sack!==null)e.being_sacked=need(r.sack);else delete e.being_sacked;}
     for(const r of data.units){let e=need(r.id);if(e.id!==r.unitId||e.cached_as!=='Unit'||!Crafty.debug()[r.id])throw Error('domain-unit');putRecord(e,r,'unit');e.possible_moves=[];e.movement_path=r.pathVisual?[]:undefined;e.visible_enemies=r.visibleEnemies.map(need);if(e.move_target_path_list?.length)e.move_target_path=Pathing.getPathFromPathList(e.getSpottedMovementGraph(),e.move_target_path_list);else delete e.move_target_path;if(r.lastPath?.length)e.last_move_target_path=Pathing.getPathFromPathList(e.getSpottedMovementGraph(),r.lastPath);else delete e.last_move_target_path;}
     for(const r of data.dynamic)if(r.kind==='SimpleBattle'){const e=need(r.id);e.attackers=r.attackers.map(need);e.defenders=r.defenders.map(need);e.attacker=get(r.attacker);e.new_units=r.newUnits.map(need);e.retreat_constraints=new RetreatConstraints(unpackDomain(r.retreat.location));e.retreat_constraints.area=unpackDomain(r.retreat.area);}
     Game.selected=data.selected===null?undefined:need(data.selected);Game.player_selected=data.playerSelected.map(id=>id===null?undefined:need(id));Game.finished_battles=[];Game.visible_possible_moves=[];
