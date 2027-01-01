@@ -27,24 +27,33 @@ var PlayerAPI = (function() {
   function canPlan(u,side) {
     return canAct(side) && u.alive && u.side===side && u.movement>0;
   }
-  // Reproduce the known-terrain first-turn segment of the original path
-  // colouring. This is a plan, not a promise: unseen contacts/fire during
-  // resolution may still interrupt movement. Never consult unspotted units.
-  function firstTurnPath(u) {
+  // Legacy colourMovementPath partitions the path by remaining movement,
+  // thereafter maximum movement, and known stop points. Project the same
+  // turn numbers; never reveal unspotted enemies or future weather/fire.
+  function plannedTurns(u) {
     if (!canAct(u.side) || !u.move_target_path_list?.length) return [];
     var graph=u.getSpottedMovementGraph();
     var path=Pathing.getPathFromPathList(graph,u.move_target_path_list);
-    var movement=u.movement+(u.battle?1:0);
-    if (!movement) return [];
+    var movement=u.movement+(u.battle?1:0), turn=1, result=[];
     var knownStops=u.getStopPoints(path.at(-1),u.at(),false);
-    var partial=Pathing.getPartialPath(path,movement,knownStops);
-    // Spotted fire may have appeared after a route was queued.
-    var fires=Query.getSpottedFires(u.side).map(point);
-    if(!partial)return [];
-    var blocked=partial.findIndex(p=>p.isWall()||fires.some(f=>p.x===f.x&&p.y===f.y));
-    return (blocked<0?partial:partial.slice(0,blocked)).map(coordinate);
+    // A formerly valid queued route can now encounter known impassable
+    // terrain/fire. Do not colour unreachable points beyond that obstruction.
+    var fires=new Set(Query.getSpottedFires(u.side).map(f=>{var p=f.at();return p.x+','+p.y;}));
+    var blocked=path.findIndex(p=>p.isWall()||fires.has(p.x+','+p.y));
+    if(blocked>=0)path=path.slice(0,blocked);
+    while(path.length){
+      var partial=Pathing.getPartialPath(path,movement,knownStops);
+      if(partial){
+        for(var p of partial)result.push({x:p.x,y:p.y,turn:turn});
+        path=path.slice(partial.length);
+      }else if(movement===u.max_movement){break;}
+      movement=u.max_movement;turn++;
+      if(movement<=0)break;
+    }
+    return result;
   }
   function ownUnit(u) {
+    var turns=plannedTurns(u);
     return {
       id:u.id,name:u.name,type:u.type,side:u.side,at:point(u),
       quantity:u.quantity,active:u.getActive(),movement:u.movement,
@@ -52,7 +61,8 @@ var PlayerAPI = (function() {
       dissent:u.dissent,battle:!!u.battle,sprite:spriteOf(u),injured:u.injured,
       plannedTarget:u.move_target_path_list?.length ? coordinate(u.move_target_path_list.at(-1)) : null,
       plannedPath:(u.move_target_path_list||[]).map(coordinate),
-      plannedThisTurn:firstTurnPath(u),
+      plannedThisTurn:turns.filter(p=>p.turn===1).map(coordinate),
+      plannedTurns:turns,
       canPlan:canPlan(u,u.side),
       canQueue:canPlan(u,u.side)&&!!(u.move_target_path_list&&u.move_target_path_list.length)
     };
