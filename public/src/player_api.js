@@ -35,16 +35,17 @@ var PlayerAPI = (function() {
     var graph=u.getSpottedMovementGraph();
     var path=Pathing.getPathFromPathList(graph,u.move_target_path_list);
     var movement=u.movement+(u.battle?1:0), turn=1, result=[];
-    var knownStops=u.getStopPoints(path.at(-1),u.at(),false);
+    var target=path.at(-1), start=u.at();
     // A formerly valid queued route can now encounter known impassable
     // terrain/fire. Do not colour unreachable points beyond that obstruction.
     var fires=new Set(Query.getSpottedFires(u.side).map(f=>{var p=f.at();return p.x+','+p.y;}));
     var blocked=path.findIndex(p=>p.isWall()||fires.has(p.x+','+p.y));
     if(blocked>=0)path=path.slice(0,blocked);
     while(path.length){
-      var partial=Pathing.getPartialPath(path,movement,knownStops);
+      var partial=u.getMovementTurnPath(path,movement,target,start,false);
       if(partial){
         for(var p of partial)result.push({x:p.x,y:p.y,turn:turn});
+        start=partial[partial.length-1];
         path=path.slice(partial.length);
       }else if(movement===u.max_movement){break;}
       movement=u.max_movement;turn++;

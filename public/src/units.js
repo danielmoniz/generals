@@ -135,6 +135,40 @@ var Units = {
     return stop_points;
   },
 
+  // Movement influence only. City supply intentionally keeps its original
+  // occupied-cell/fire/siege helper above. Build only from visible units when
+  // planning; the authoritative move may encounter an unseen army.
+  getMovementStopContext: function(side, start, ignore_sight, visible_enemies) {
+    var stops = this.getStopPointsForSide(side, ignore_sight);
+    var enemies = ignore_sight ? this.getEnemyUnits(side) : this.getVisibleEnemyUnits(side);
+    var visible = new Set((visible_enemies || this.getVisibleEnemyUnits(side)).map(e => e.id));
+    var friendly = new Set(this.getFriendlyUnits(side).map(e => {
+      var point = e.at(); return point.x + ',' + point.y;
+    }));
+    var rings = [];
+    for (var enemy of enemies) {
+      var at = enemy.at();
+      if (enemy.battle || Utility.getDistance(start, at) <= 1) continue;
+      var points = Utility.getAdjacentPoints(at, Game.map_grid)
+        .filter(p => !friendly.has(p.x + ',' + p.y));
+      rings.push({at:at, visible:visible.has(enemy.id), points:points});
+    }
+    return {stops:stops, rings:rings};
+  },
+
+  getMovementStopPoints: function(context, target) {
+    var result = context.stops.slice();
+    var seen = new Set(result.map(p => p.x + ',' + p.y));
+    for (var ring of context.rings) {
+      if (target && ring.visible && target.x === ring.at.x && target.y === ring.at.y) continue;
+      for (var p of ring.points) {
+        var key = p.x + ',' + p.y;
+        if (!seen.has(key)) { seen.add(key); result.push(p); }
+      }
+    }
+    return result;
+  },
+
   removeUnitFromList: function(unit_id, units) {
     for (var i=units.length - 1; i>=0; i--) {
       if (!units[i] || units[i].getId() == unit_id) {

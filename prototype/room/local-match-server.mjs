@@ -25,7 +25,7 @@ const mf=new Miniflare({
   host:'127.0.0.1',port,
   durableObjects:{GENERALS_ROOMS_DO:{className:'GeneralsRoom',useSQLite:true}},
   durableObjectsPersist:persist,
-  bindings:{GENERALS_ROOMS:JSON.stringify({local:{tokens,seed,options:{map_size:'tiny',fire,city_based_supply:citySupply,fog_of_war:true}}}),
+  bindings:{GENERALS_ROOMS:JSON.stringify({local:{tokens,seed,options:{map_size:'tiny',fire,city_based_supply:citySupply,fog_of_war:process.env.GENERALS_TEST_FOG!=='false'}}}),
     GENERALS_SETUP_SECRET:setupSecret,GENERALS_SETUP_EXPIRES_AT_MS:String(setupExpiresAt),GENERALS_MAX_ROOMS:process.env.GENERALS_MAX_ROOMS||'16',...configuredPolicy}
 });
 try{

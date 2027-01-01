@@ -398,7 +398,7 @@ Crafty.c('Unit', {
       // @TODO This feels hacky. Should update pathing library return path cost
       // data, eg. how many turns it takes to get to each tile
       var partial_path = Pathing.getPartialPath(new_path, range, stop_points);
-      if (!new_path || partial_path.length != new_path.length) {
+      if (!new_path || !partial_path || partial_path.length != new_path.length) {
         continue;
       }
       //if (!new_path || new_path[new_path.length - 1].turns > 0) continue;
@@ -881,7 +881,7 @@ Crafty.c('Unit', {
   makePlanningContext: function() {
     var graph=this.getSpottedMovementGraph();
     Supply.makeEntitiesUnreachable(graph.grid, Query.getSpottedFires(this.side));
-    return {graph:graph, stops:this.getStopPoints(false,this.at(),false)};
+    return {graph:graph, stopContext:Units.getMovementStopContext(this.side,this.at(),false)};
   },
   planMovePath: function(target, queue_move, context) {
     if (!target || !Number.isInteger(target.x) || !Number.isInteger(target.y) ||
@@ -898,7 +898,7 @@ Crafty.c('Unit', {
       this.move_target_path[this.move_target_path.length - 1] : this.at();
     var start = graph.grid[start_point.x][start_point.y];
     var end = graph.grid[target.x][target.y];
-    var stop_points = context ? context.stops : this.getStopPoints(end, start, false);
+    var stop_points = context && !queue_move ? Units.getMovementStopPoints(context.stopContext,end) : this.getStopPoints(end, start, false);
     var movement = this.getMovementArray(this.movement);
     var new_path = Game.pathfind.search(graph, start, end, movement, stop_points);
 
@@ -914,28 +914,35 @@ Crafty.c('Unit', {
     return movement;
   },
 
+  getMovementTurnPath: function(path, movement, target, start, ignore_sight) {
+    var partial = Pathing.getPartialPath(path, movement);
+    if (!partial || !partial.length) return false;
+    var stops = this.getStopPoints(target, start, ignore_sight);
+    // The original movement loop also checks the reachable end-of-turn target.
+    stops = stops.concat(this.getStopPoints(partial[partial.length - 1], start, ignore_sight));
+    Utility.removeDuplicatePoints(stops);
+    return Pathing.getPartialPath(path, movement, stops);
+  },
+
   colourMovementPath: function(path, this_movement, location) {
     var turns_required = 1;
     var movement_path = [];
     var target = { x: path[path.length - 1].x, y: path[path.length - 1].y };
-    var start_location = this.first_location;
+    var start_location = location;
 
     var movement_square = Pathing.makeMovementPath(location.x, location.y, 1);
     var highlighted_square = Pathing.makeMovementPath(location.x, location.y, 1, true);
     movement_path.push([movement_square, highlighted_square]);
     while (path.length > 0) {
-      var stop_points = this.getStopPoints(target, start_location, false);
       var movement_amount = this_movement;
       if (this_movement.length) movement_amount = this_movement[0];
-
-      var next_partial_path = Pathing.getPartialPath(path, movement_amount, stop_points);
-
-      // get stop points for both end target and end of this turn's final space
-      var first_move_end_node = next_partial_path[next_partial_path.length - 1];
-      var extra_stop_points = this.getStopPoints(first_move_end_node, start_location, false);
-      stop_points = stop_points.concat(extra_stop_points);
-      Utility.removeDuplicatePoints(stop_points);
-      var next_partial_path = Pathing.getPartialPath(path, movement_amount, stop_points);
+      var next_partial_path = this.getMovementTurnPath(path, movement_amount, target, start_location, false);
+      if (!next_partial_path) {
+        if (!this_movement.length || this_movement.length === 1) break;
+        turns_required += 1;
+        this_movement = this_movement.slice(1);
+        continue;
+      }
 
       for (var i=0; i<next_partial_path.length; i++) {
         var movement_spot = Pathing.makeMovementPath(next_partial_path[i].x, next_partial_path[i].y, turns_required);
@@ -955,8 +962,9 @@ Crafty.c('Unit', {
   },
 
   getStopPoints: function(target, current_location, ignore_sight) {
-    // Stop points depend on the side's knowledge, not a particular unit.
-    return Units.getStopPointsForSide(this.side, ignore_sight);
+    var context = Units.getMovementStopContext(this.side, current_location || this.at(),
+      ignore_sight, ignore_sight ? this.visible_enemies : undefined);
+    return Units.getMovementStopPoints(context, target);
   },
 
   getPartialStopPoints: function(target, current_location, ignore_sight) {
@@ -1022,7 +1030,7 @@ Crafty.c('Unit', {
 
     var graph = new Graph(Game.terrain_difficulty_with_roads);
     var actual_path = Pathing.getPathFromPathList(graph, this.move_target_path);
-    var partial_path = Pathing.getPartialPath(actual_path, movement);
+    var partial_path;
 
     var end_node = this.move_target_path[this.move_target_path.length - 1];
 
@@ -1039,12 +1047,8 @@ Crafty.c('Unit', {
       throw new Error('BadTarget', 'Target somehow became inaccurate while moving army.');
     }
 
-    // get stop points for both end target and end of this turn's final space
-    var stop_points = this.getStopPoints(target, this.first_location, 'ignore sight');
-    var first_move_end_node = partial_path[partial_path.length - 1];
-    var extra_stop_points = this.getStopPoints(first_move_end_node, this.first_location, 'ignore sight');
-    stop_points = stop_points.concat(extra_stop_points);
-    Utility.removeDuplicatePoints(stop_points);
+    partial_path = this.getMovementTurnPath(actual_path, movement, target, this.first_location, 'ignore sight');
+    if (!partial_path) return;
 
     var impassable = Query.getNonDestroyed('Fire');
 
@@ -1072,8 +1076,6 @@ Crafty.c('Unit', {
       this.moved();
       if (this.battle) break;
 
-      var end_movement = Utility.isPointInList(this.at(), stop_points);
-      if (end_movement) break;
     }
 
     var sieges = Entity.get('Siege');
