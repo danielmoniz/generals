@@ -62,7 +62,7 @@ var PlayerAPI = (function() {
     return {id:u.id,name:u.name,type:u.type,side:u.side,at:point(u),
       quantity:u.quantity,active:u.getActive(),sprite:spriteOf(u),battle:!!u.battle};
   }
-  function legalActions(side,previous) {
+  function legalActions(side,previous,freshGraph=false) {
     requireSide(side);
     if (Game.player_winner !== undefined || Game.turn !== side || Game.player !== side) return [];
     var actions = [{kind:'endTurn'}];
@@ -89,13 +89,17 @@ var PlayerAPI = (function() {
           if (action !== 'siege') actions.push({kind:'unitAction',unitId:u.id,action:action});
         }
         u.updatePossibleMoves();
+        // Search resets scratch scores for each candidate. Known terrain,
+        // fires and stop points do not change during this enumeration.
+        // Keep retreat validation on its original independent graph.
+        var context=freshGraph||u.battle?null:u.makePlanningContext();
         for (var p of u.possible_moves || []) {
           var at=point(p), here=point(u);
           if (at.x!==here.x || at.y!==here.y) {
             // The legacy reachability overlay is approximate: stress play
             // found advertised destinations rejected by both retreat and
             // ordinary path planning. Expose only actual executable orders.
-            if (!u.planMovePath(at,false)) continue;
+            if (!u.planMovePath(at,false,context)) continue;
             actions.push({kind:'move',unitId:u.id,target:at});
           }
         }
@@ -148,7 +152,7 @@ var PlayerAPI = (function() {
     }
     return result;
   }
-  function observe(side,includeActions=true,previousActions) {
+  function observe(side,includeActions=true,previousActions,freshGraph=false) {
     requireSide(side);
     // Use the player's existing line-of-sight knowledge. Never fall back to
     // the complete opponent roster if the corresponding cache is unavailable.
@@ -203,7 +207,7 @@ var PlayerAPI = (function() {
         .map(b=>({turn:b.turn,at:coordinate(b.at),winner:b.winner,
           ownUpdates:b.updates.filter(u=>u.side===side).map(u=>Object.assign({},u))})),
       enemies:Units.getEnemyUnits(side).filter(u=>u.alive&&visible(point(u))).map(seenUnit),
-      actions:includeActions?legalActions(side,previousActions):[]
+      actions:includeActions?legalActions(side,previousActions,freshGraph):[]
     };
   }
   function matchingAction(candidate, command) {

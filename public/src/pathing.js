@@ -12,9 +12,9 @@ Pathing = {
   getPartialPath: function(path, max_cost, stop_points) {
     if (stop_points === undefined) stop_points = [];
 
-    var final_index = 0;
+    var final_index = 0, cost = 0;
     for (var i=0; i<path.length; i++) {
-      var cost = this.totalCost(path.slice(0, i + 1));
+      cost += path[i].getCost();
       if (cost <= max_cost) {
         final_index = i;
         var end_pathing = false;

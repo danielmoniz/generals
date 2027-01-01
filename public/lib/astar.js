@@ -132,9 +132,7 @@ var astar = {
                 }
 
                 // Ignore neighbor if a barrier is in place
-                try {
-                  if (currentNode.barriers.indexOf(neighbor) > -1) continue;
-                } catch (error) {}
+                if (currentNode.barriers && currentNode.barriers.indexOf(neighbor) > -1) continue;
 
                 // The g score is the shortest distance from start to current node.
                 // We need to check if the path we have arrived at this neighbor is the shortest one we have seen yet.
@@ -240,9 +238,7 @@ var astar = {
                 }
 
                 // Ignore neighbor if a barrier is in place
-                try {
-                  if (currentNode.barriers.indexOf(neighbor) > -1) continue;
-                } catch (error) {}
+                if (currentNode.barriers && currentNode.barriers.indexOf(neighbor) > -1) continue;
 
                 // @TODO Ensure nodes that are impossible to reach are removed
                 // (or waited for if they can be reached later)

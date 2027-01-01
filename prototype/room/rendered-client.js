@@ -66,6 +66,11 @@ function send(command){
   render();
 }
 function selectUnit(id){selected=id;planningMode=false;render()}
+function focusSelected(){
+  const u=ownSelected();if(!u)return;
+  const tile=$('board').querySelector('[data-x="'+u.at.x+'"][data-y="'+u.at.y+'"]');
+  if(tile){tile.scrollIntoView({block:'center',inline:'center'});tile.focus({preventScroll:true});}
+}
 function target(x,y,queue=false){
   if(!canAct())return;
   const unit=ownSelected(),view=frame.view,tile=view.terrain[x][y];
@@ -124,30 +129,37 @@ function drawTile(v,x,y,overlays){
     if(Object.hasOwn(arrowSprite,direction))art(b,'assets_test/movement_arrows_32.png',4,1,arrowSprite[direction],0,4);
   }
   if($('overlay-retreat').checked)for(const direction of overlays.blocks.get(key)||[]){
-    if(Object.hasOwn(retreatSprite,direction))art(b,'assets/retreat_constraints_32.png',4,2,retreatSprite[direction],0,5);
+    if(Object.hasOwn(retreatSprite,direction)){
+      const edge={right:'left',left:'right',top:'bottom',bottom:'top'}[direction];
+      art(b,'assets/retreat_constraints_32.png',4,2,retreatSprite[direction],0,7).classList.add('retreat-block','retreat-edge-'+edge);
+    }
   }
-  b.classList.toggle('selected',own.some(u=>u.id===selected));
   const title=[tile.name||tile.type,'('+x+','+y+')',tile.visible?'Visible':'Last known terrain',
     ...own.map(u=>u.name+' (own '+u.type+')'),...enemy.map(u=>(u.name||u.type)+' (visible enemy '+u.type+')'),
-    [...own,...enemy].some(u=>u.battle)?'Battle in progress':null].filter(Boolean).join(' · ');
+    [...own,...enemy].some(u=>u.battle)?'Battle in progress':null,
+    $('overlay-retreat').checked&&overlays.blocks.has(key)?'Retreat blocked: '+overlays.blocks.get(key).join(', '):null].filter(Boolean).join(' · ');
   b.dataset.baseTitle=title;
   b.onclick=()=>{inspected={x,y};if(!planningMode&&own.length){const i=own.findIndex(u=>u.id===selected);selected=own[(i+1)%own.length].id}render()};
   b.oncontextmenu=e=>{e.preventDefault();target(x,y,e.shiftKey)};
   return b;
 }
-function decorateTile(b,moves,path,firstTurn){
+function decorateTile(b,moves,path,turns,selectedAt){
   const x=Number(b.dataset.x),y=Number(b.dataset.y),key=x+','+y;
-  const hasMove=moves.has(key),planned=path.has(key),now=planned&&firstTurn.has(key);
-  const target=pendingRoute?.x===x&&pendingRoute?.y===y;
+  const hasMove=moves.has(key),planned=path.has(key),turn=turns.get(key),now=planned&&turn===1;
+  const target=pendingOrder?.command.unitId===selected&&pendingRoute?.x===x&&pendingRoute?.y===y;
   b.classList.toggle('legal',hasMove);
   b.classList.toggle('planned',planned);
   b.classList.toggle('planned-now',now);
   b.classList.toggle('planned-later',planned&&!now);
+  for(let i=1;i<=4;i++)b.classList.toggle('route-color-'+i,planned&&Number.isInteger(turn)&&(turn-1)%4+1===i);
+  b.classList.toggle('selected',selectedAt?.x===x&&selectedAt?.y===y);
   b.classList.toggle('pending-target',target);
   b.classList.toggle('inspected',inspected?.x===x&&inspected?.y===y);
-  b.disabled=!connected||pending;
+  // Inspection and selection are local, even while a server command is pending.
+  // Sending commands is still guarded by canAct()/send().
+  b.disabled=false;
   const title=b.dataset.baseTitle+(hasMove?' · legal move':'')+
-    (now?' · planned this turn':planned?' · planned for later':'')+
+    (now?' · planned this turn':planned?(turn?' · planned for turn '+turn:' · planned for later'):'')+
     (target?' · awaiting server':'');
   b.title=title;b.setAttribute('aria-label',title);
 }
@@ -180,7 +192,10 @@ function render(){
   const planner=$('plan-mode');planner.disabled=!canAct()||!u?.canPlan;planner.setAttribute('aria-pressed',String(planningMode));planner.textContent=planningMode?'Choosing destination — cancel':'Choose destination';
   const moves=new Map(actions.filter(a=>a.kind==='move').map(a=>[a.target.x+','+a.target.y,a]));
   const path=new Set((u?.plannedPath||[]).map(p=>p.x+','+p.y));
-  const firstTurn=new Set((u?.plannedThisTurn||[]).map(p=>p.x+','+p.y));
+  const turns=new Map();
+  for(const p of u?.plannedTurns||[]){const key=p.x+','+p.y;if(!turns.has(key))turns.set(key,p.turn);}
+  // Older frames can still render first-turn vs future without speculation.
+  for(const p of u?.plannedThisTurn||[])turns.set(p.x+','+p.y,1);
   const board=$('board');board.style.setProperty('--cols',v.size.width);
   $('layout').style.setProperty('--board-width',(v.size.width*Number($('zoom').value)+10)+'px');
   const projected=v.overlays||{},byPoint=items=>{
@@ -195,21 +210,23 @@ function render(){
   // Preserve the existing tile/image elements on those renders (especially
   // private no-store assets), and update path/legal/pending marks in-place.
   // Any visual terrain, unit, overlay, or selected-stack change rebuilds.
-  const unitArt=({plannedPath,plannedThisTurn,plannedTarget,canQueue,...unit})=>unit;
+  const unitArt=({plannedPath,plannedThisTurn,plannedTurns,plannedTarget,canQueue,...unit})=>unit;
+  const selectedStack=u&&v.own.filter(other=>other.at.x===u.at.x&&other.at.y===u.at.y).length>1?selected:null;
   const key=JSON.stringify([v.size,v.ground,v.factions,v.terrain,
-    v.own.map(unitArt),v.enemies.map(unitArt),projected,selected,
+    v.own.map(unitArt),v.enemies.map(unitArt),projected,selectedStack,
     ...['overlay-units','overlay-sight','overlay-supply','overlay-moves','overlay-retreat'].map(id=>$(id).checked)]);
   if(boardKey!==key||board.children.length!==v.size.width*v.size.height){
     const fragment=document.createDocumentFragment();
     for(let y=0;y<v.size.height;y++)for(let x=0;x<v.size.width;x++)fragment.append(drawTile(v,x,y,overlays));
     board.replaceChildren(fragment);boardKey=key;
   }
-  for(const tile of board.children)decorateTile(tile,moves,path,firstTurn);
+  for(const tile of board.children)decorateTile(tile,moves,path,turns,u?.at);
   $('unit-title').textContent=colors[v.side]+' army · '+(v.factions?.[v.side]?.replace(/^./,c=>c.toUpperCase())||'');
   $('units').replaceChildren();
   for(const [i,unit] of v.own.entries()){
     const b=el('button',undefined,'unit-card'+(unit.id===selected?' selected':''));b.dataset.unit=unit.id;
     b.append(image(unit,v));const text=el('div');text.append(el('strong',(i+1)+'. '+unit.name),el('small',unit.type+' · '+unit.active+'/'+unit.quantity+' · move '+Number(unit.movement).toFixed(1)));
+    if(pendingOrder?.command.unitId===unit.id){b.classList.add('pending-unit');text.append(el('small','Order awaiting server'));}
     b.append(text);b.onclick=()=>selectUnit(unit.id);$('units').append(b);
   }
   $('selected-info').replaceChildren();
@@ -298,6 +315,7 @@ function connect(){
   socket.onerror=()=>{if(ws===socket){$('error').textContent='Unable to connect. Check the room and player token.';$('connect').disabled=false}};
   socket.onclose=e=>{if(ws===socket){connected=false;clearPending();$('setup-grid').hidden=false;$('connect').disabled=false;if(e.reason)$('error').textContent=messageFor(e.reason);render()}};
 }
+$('board').addEventListener('contextmenu',e=>e.preventDefault());
 $('join-form').onsubmit=e=>{e.preventDefault();connect()};
 $('disconnect').onclick=()=>{if(ws)ws.close()};
 $('end-turn').onclick=()=>send({kind:'endTurn'});
@@ -383,9 +401,10 @@ document.addEventListener('keydown',e=>{
   const overlayKeys={a:'overlay-sight',r:'overlay-units',m:'overlay-moves',g:'overlay-supply'};
   const overlay=overlayKeys[e.key.toLowerCase()];
   if(overlay&&!$(overlay).closest('label').hidden){e.preventDefault();$(overlay).checked=!$(overlay).checked;render();return}
+  if(e.key.toLowerCase()==='f'&&!e.shiftKey){e.preventDefault();focusSelected();return}
   if(!canAct())return;
   if(e.code==='Space'){if(document.activeElement?.tagName==='BUTTON'&&!document.activeElement.classList.contains('tile'))return;e.preventDefault();send({kind:'endTurn'});return}
-  const names={p:'pillage',s:'sack',c:'capture',f:'start_fire'};
+  const names={p:'pillage',s:'sack',c:'capture',...(e.shiftKey?{f:'start_fire'}:{})};
   const action=names[e.key.toLowerCase()];
   if(action){const command=frame.view.actions.find(a=>a.kind==='unitAction'&&a.unitId===selected&&a.action===action);if(command){e.preventDefault();send(command)}}
 });

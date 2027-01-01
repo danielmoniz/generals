@@ -7,13 +7,13 @@ from playwright.sync_api import sync_playwright
 ROOT=Path(__file__).resolve().parents[1]
 INSTRUMENT="""(() => {
   const send=WebSocket.prototype.send;
-  window.routeDelay=0;window.staleNext=false;
+  window.routeDelay=0;window.staleNext=false;window.routeSends=0;
   window.routeTiming={};
   new MutationObserver(()=>{
     if(window.routeTiming.start!==undefined&&window.routeTiming.marker===undefined&&document.querySelector('.pending-target'))window.routeTiming.marker=performance.now()
   }).observe(document,{childList:true,subtree:true,attributes:true});
   WebSocket.prototype.send=function(data){
-    const msg=JSON.parse(data);
+    window.routeSends++;const msg=JSON.parse(data);
     if(window.staleNext){window.staleNext=false;msg.seq-=1;}
     const payload=JSON.stringify(msg),socket=this;
     window.routeTiming={start:performance.now()};
@@ -48,11 +48,27 @@ def run(port):
                 def view():return page.evaluate('window.generalsFrame')
                 def unit():return next(u for u in view()['view']['own'] if u['id']==uid)
                 def tile(x,y):return page.locator(f'[data-x="{x}"][data-y="{y}"]')
-                page.evaluate("window.initialBoardTile=document.querySelector('.tile');window.routeDelay=800")
+                page.evaluate("window.initialBoardTile=document.querySelector('.tile');window.routeDelay=2500")
                 tile(12,3).click(button='right')
                 assert tile(12,3).evaluate("e=>e.classList.contains('pending-target')")
                 assert view()['seq']==0 and not unit()['plannedPath']
                 assert page.evaluate("window.initialBoardTile===document.querySelector('.tile')")
+                # During the simulated 2.5-second pending command, selecting
+                # another army, inspecting terrain and F focus remain local.
+                other=view()['view']['own'][1]
+                page.locator(f'[data-unit="{other["id"]}"]').click()
+                assert page.locator(f'[data-unit="{other["id"]}"]').evaluate("e=>e.classList.contains('selected')")
+                assert page.locator(f'[data-unit="{uid}"]').evaluate("e=>e.classList.contains('pending-unit')")
+                assert page.locator('.pending-target').count()==0
+                # Context menu is prevented even when orders are locked.
+                assert tile(12,3).evaluate("e=>{const ev=new MouseEvent('contextmenu',{bubbles:true,cancelable:true});e.dispatchEvent(ev);return ev.defaultPrevented}")
+                tile(12,3).click()
+                assert '(12,3)' in page.locator('#tile-info').inner_text()
+                page.keyboard.press('f')
+                assert page.evaluate("document.activeElement.classList.contains('tile') && Number(document.activeElement.dataset.x)===window.generalsFrame.view.own[1].at.x")
+                assert page.evaluate('window.routeSends')==1 and view()['seq']==0
+                page.locator(f'[data-unit="{uid}"]').click()
+                assert tile(12,3).evaluate("e=>e.classList.contains('pending-target')")
                 for q in pages:q.locator('#status[data-seq="1"]').wait_for(timeout=90000)
                 assert page.locator('.pending-target').count()==0
                 timing=page.evaluate('window.routeTiming')
@@ -82,7 +98,7 @@ def run(port):
                 for q in pages:q.locator('#status[data-seq="2"]').wait_for(timeout=90000)
                 assert unit()['plannedPath'][:len(prior)]==prior
                 assert page.locator('.pending-target').count()==0
-                print(json.dumps({'feedbackMs':feedback_ms,'delayedSendMs':800,'currentTiles':page.locator('.planned-now').count(),'futureTiles':page.locator('.planned-later').count(),'staleRejected':True,'reconnect':True,'preservedMapNodes':True}),flush=True)
+                print(json.dumps({'feedbackMs':feedback_ms,'delayedSendMs':2500,'currentTiles':page.locator('.planned-now').count(),'futureTiles':page.locator('.planned-later').count(),'staleRejected':True,'reconnect':True,'preservedMapNodes':True}),flush=True)
                 for b in browsers:b.close()
         finally:
             server.terminate();server.wait(timeout=15)

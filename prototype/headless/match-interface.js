@@ -84,7 +84,7 @@
   function invalidateActions(){actionCache.fill(null);}
   function observe(side,uncached=false){
     requireSide(side);
-    const view=clone(PlayerAPI.observe(side,true,uncached?null:actionCache[side]));
+    const view=clone(PlayerAPI.observe(side,true,uncached?null:actionCache[side],uncached));
     // Copy the array/objects so a consumer cannot mutate cached legal choices.
     actionCache[side]=clone(view.actions);
     return view;

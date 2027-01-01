@@ -876,15 +876,21 @@ Crafty.c('Unit', {
   // Compute a plan using the same known terrain, spotted fire, visible-enemy
   // stop points and retreat constraints as the original move handler. Do not
   // alter the unit's existing path on failure (especially for network input).
-  planMovePath: function(target, queue_move) {
+  // A legal-action listing may reuse one scratch graph for this own unit.
+  // Only reuse it while no commands execute, never expose its node state.
+  makePlanningContext: function() {
+    var graph=this.getSpottedMovementGraph();
+    Supply.makeEntitiesUnreachable(graph.grid, Query.getSpottedFires(this.side));
+    return {graph:graph, stops:this.getStopPoints(false,this.at(),false)};
+  },
+  planMovePath: function(target, queue_move, context) {
     if (!target || !Number.isInteger(target.x) || !Number.isInteger(target.y) ||
         target.x < 0 || target.y < 0 ||
         target.x >= Game.map_grid.width || target.y >= Game.map_grid.height) return false;
     if (target.x === this.at().x && target.y === this.at().y) return false;
 
-    var graph = this.getSpottedMovementGraph();
-    var spotted_fires = Query.getSpottedFires(this.side);
-    Supply.makeEntitiesUnreachable(graph.grid, spotted_fires);
+    var graph = context ? context.graph : this.getSpottedMovementGraph();
+    if (!context) Supply.makeEntitiesUnreachable(graph.grid, Query.getSpottedFires(this.side));
 
     if (!this.updateTerrainGraphWithRetreatBlocks(graph, target)) return false;
 
@@ -892,7 +898,7 @@ Crafty.c('Unit', {
       this.move_target_path[this.move_target_path.length - 1] : this.at();
     var start = graph.grid[start_point.x][start_point.y];
     var end = graph.grid[target.x][target.y];
-    var stop_points = this.getStopPoints(end, start, false);
+    var stop_points = context ? context.stops : this.getStopPoints(end, start, false);
     var movement = this.getMovementArray(this.movement);
     var new_path = Game.pathfind.search(graph, start, end, movement, stop_points);
 
