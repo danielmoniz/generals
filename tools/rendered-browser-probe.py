@@ -144,6 +144,28 @@ def run(seed,port,fire,screenshots=None,dynamic=False,planning=False,admin=False
                     seq+=1
                     for page in pages:page.locator(f'#status[data-seq="{seq}"]').wait_for()
                     frames=[page.evaluate('window.generalsFrame') for page in pages];verify()
+                def verify_army_stats(page,view):
+                    # Verify visible values follow the actual selected own army
+                    # rather than stale UI or a separately maintained catalog.
+                    for unit in view['own'][:3]:
+                        page.locator(f'[data-unit="{unit["id"]}"]').click()
+                        stats=unit['armyStats']
+                        for key in ['attack','defense','sightRadius','pillagePerActive','supplyPerTroop','supplyUsePerTurn']:
+                            node=page.locator(f'#selected-info [data-stat="{key}"]')
+                            assert node.count()==1 and node.is_visible()
+                            label=node.inner_text().split(': ',1)[1]
+                            assert float(label.replace(',',''))==stats[key],(key,label,stats[key])
+                        mood=page.locator('#selected-info [data-stat="mood"]')
+                        assert mood.count()==int(stats['mood'] is not None)
+                        if stats['mood']:
+                            assert stats['mood']['status'] in mood.inner_text()
+                            assert all(reason in mood.inner_text() for reason in stats['mood']['reasons'])
+                        abilities=page.locator('#selected-info [data-stat="specialAbilities"]')
+                        assert abilities.count()==int(bool(stats['specialAbilities']))
+                        if stats['specialAbilities']:
+                            assert all(name.lower() in abilities.inner_text().lower() for name in stats['specialAbilities'])
+                    assert all('armyStats' not in enemy for enemy in view['enemies'])
+                for page,frame in zip(pages,frames):verify_army_stats(page,frame['view'])
                 verify();t0=time.monotonic()
                 if admin:
                     p0,p1=pages

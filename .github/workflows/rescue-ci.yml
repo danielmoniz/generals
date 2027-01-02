@@ -1,7 +1,9 @@
 name: Generals rescue checks
 on:
   push:
-    branches: ['rescue/**']
+    branches: ['master', 'rescue/**']
+  pull_request:
+    branches: ['master', 'rescue/**']
   workflow_dispatch:
 permissions:
   contents: read
@@ -57,3 +59,4 @@ jobs:
           /tmp/generals-ci/bin/python tools/legacy-layer-probe.py
           /tmp/generals-ci/bin/python tools/rendered-large-wire-probe.py
           /tmp/generals-ci/bin/python tools/responsive-browser-probe.py
+          /tmp/generals-ci/bin/python tools/battle-report-browser-probe.py

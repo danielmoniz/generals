@@ -27,6 +27,22 @@ var PlayerAPI = (function() {
   function canPlan(u,side) {
     return canAct(side) && u.alive && u.side===side && u.movement>0;
   }
+  // The original army info panel reads these exact current unit properties
+  // (output.js: buildUnitInfo). Return only for one's own armies. Combat
+  // bonuses and settlement stocks are situational; these are base ratings.
+  function armyStats(u) {
+    return {
+      attack:u.combat_ability,defense:u.defensive_ability,sightRadius:u.max_sight,
+      pillagePerActive:u.pillage_ability*Game.supply_steal_factor,
+      supplyPerTroop:u.supply_usage,supplyUsePerTurn:u.quantity*u.supply_usage,
+      specialAbilities:u.special_abilities.slice(),
+      mood:Game.dissent?{status:Dissent.getStatus(u.dissent),
+        reasons:Array.from(new Set(u.dissent_reasons||[])),
+        // Original Pretty.Dissent.getImprovementText labels a non-zero
+        // dissent score with no current reasons as improving.
+        improving:u.dissent>0&&!(u.dissent_reasons||[]).length}:null
+    };
+  }
   // Legacy colourMovementPath partitions the path by remaining movement,
   // thereafter maximum movement, and known stop points. Project the same
   // turn numbers; never reveal unspotted enemies or future weather/fire.
@@ -37,7 +53,7 @@ var PlayerAPI = (function() {
       id:u.id,name:u.name,type:u.type,side:u.side,at:point(u),
       quantity:u.quantity,active:u.getActive(),movement:u.movement,
       maxMovement:u.max_movement,supply:u.supply_remaining,maxSupply:u.max_supply,
-      dissent:u.dissent,battle:!!u.battle,sprite:spriteOf(u),injured:u.injured,
+      dissent:u.dissent,battle:!!u.battle,sprite:spriteOf(u),injured:u.injured,armyStats:armyStats(u),
       plannedTarget:u.move_target_path_list?.length ? coordinate(u.move_target_path_list.at(-1)) : null,
       plannedPath:(u.move_target_path_list||[]).map(coordinate),
       plannedThisTurn:turns.filter(p=>p.turn===1).map(coordinate),
@@ -132,6 +148,33 @@ var PlayerAPI = (function() {
     }
     return result;
   }
+  function activeBattles(side,visible){
+    var result=[];
+    for(var battle of Crafty('Battle').get()){
+      var at=point(battle),participants=(battle.attackers||[]).concat(battle.defenders||[])
+        .filter(u=>u&&u.alive&&u.battle&&u.at().x===at.x&&u.at().y===at.y);
+      // Participation is the authorization boundary, not simply map sight.
+      // The inactive fogged side can know its own battle but not the current
+      // live enemy composition. Never use old sight caches here.
+      if(!participants.some(u=>u.side===side))continue;
+      var updates=(battle.unit_updates?.length?battle.unit_updates:battle.report_updates||[]).slice(-20);
+      function summarize(groupSide){
+        var units=participants.filter(u=>u.side===groupSide).map(u=>({id:u.id,name:u.name,type:u.type,
+          active:u.getActive(),injured:u.quantity-u.getActive(),quantity:u.quantity,
+          ...(typeof u.rank==='string'||Number.isFinite(u.rank)?{rank:u.rank}:{})}));
+        var role=groupSide===battle.attacking_side?Battle.ATTACKER:Battle.DEFENDER;
+        var loss=battle.casualties?.[role];
+        return {side:groupSide,role:role,active:units.reduce((n,u)=>n+u.active,0),
+          injured:units.reduce((n,u)=>n+u.injured,0),quantity:units.reduce((n,u)=>n+u.quantity,0),
+          casualties:Number.isFinite(loss)?loss:null,units:units,
+          updates:updates.filter(u=>u.side===groupSide&&(groupSide===side||units.some(visibleUnit=>visibleUnit.name===u.name))).map(u=>({name:u.name,event:u.event,alive:u.alive,
+            quantity:u.quantity,active:u.active,injured:u.injured}))};
+      }
+      var own=summarize(side),opponent=visible(at)?summarize(1-side):null;
+      result.push({at:at,rounds:battle.num_turns,own:own,opponent:opponent});
+    }
+    return result.sort((a,b)=>a.at.x-b.at.x||a.at.y-b.at.y);
+  }
   function observe(side,includeActions=true,previousActions,freshGraph=false) {
     requireSide(side);
     // Use the player's existing line-of-sight knowledge. Never fall back to
@@ -185,6 +228,7 @@ var PlayerAPI = (function() {
       overlays:overlays(side,visible),
       planning:known,
       own:Units.getFriendlyUnits(side).filter(u=>u.alive).map(u=>ownUnit(u,known)),
+      activeBattles:activeBattles(side,visible),
       recentBattles:(Game.battle_reports||[]).filter(b=>b.attacker===side||b.defender===side)
         .map(b=>({turn:b.turn,at:coordinate(b.at),winner:b.winner,
           ownUpdates:b.updates.filter(u=>u.side===side).map(u=>Object.assign({},u))})),

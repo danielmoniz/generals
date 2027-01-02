@@ -11,6 +11,9 @@ const port=Number(process.env.PORT||5085);
 const seed=Number(process.env.GENERALS_TEST_SEED||42);
 const fire=process.env.GENERALS_TEST_FIRE!=='false';
 const citySupply=process.env.GENERALS_TEST_CITY_SUPPLY==='true';
+// Local-only fixture options for actual browser combat reports.
+const factions=process.env.GENERALS_TEST_FACTIONS?JSON.parse(process.env.GENERALS_TEST_FACTIONS):undefined;
+const location=process.env.GENERALS_TEST_LOCATION;
 const tokens=[randomBytes(32).toString('hex'),randomBytes(32).toString('hex')];
 const setupSecret=process.env.GENERALS_SETUP_SECRET||randomBytes(32).toString('hex');
 const setupExpiresAt=Number(process.env.GENERALS_SETUP_EXPIRES_AT_MS||Date.now()+8*60*60*1000);
@@ -25,7 +28,7 @@ const mf=new Miniflare({
   host:'127.0.0.1',port,
   durableObjects:{GENERALS_ROOMS_DO:{className:'GeneralsRoom',useSQLite:true}},
   durableObjectsPersist:persist,
-  bindings:{GENERALS_ROOMS:JSON.stringify({local:{tokens,seed,options:{map_size:'tiny',fire,city_based_supply:citySupply,fog_of_war:process.env.GENERALS_TEST_FOG!=='false'}}}),
+  bindings:{GENERALS_ROOMS:JSON.stringify({local:{tokens,seed,options:{map_size:'tiny',fire,city_based_supply:citySupply,fog_of_war:process.env.GENERALS_TEST_FOG!=='false',...(factions?{factions}:{}),...(location?{location}:{})}}}),
     GENERALS_SETUP_SECRET:setupSecret,GENERALS_SETUP_EXPIRES_AT_MS:String(setupExpiresAt),GENERALS_MAX_ROOMS:process.env.GENERALS_MAX_ROOMS||'16',...configuredPolicy}
 });
 try{

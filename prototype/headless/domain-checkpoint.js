@@ -10,7 +10,7 @@
     unit:['alive','active','quantity','injured','movement','max_movement','max_supply','supply_remaining','is_supplied','happy','dissent','dissent_reasons','previous_dissent_reasons','replenished','replenishing','replenishing_supply','replenishing','stop','besieged','sieging','siege_id','losing_supply','starving','performed_actions','turn_action','action_choices','organized','charging','start_battle','start_siege_battle','battle','battle_side','lastMoveTarget','first_location','last_location','last_turn_location','start_location','last_moves','visible','z','move_target_path_list','move_target'],
     fire:['state','spotted','can_destroy','destroyed','visible','days_left','turn_started','will_spread','prob_extinguished_by_rain','prob_contained_by_rain'],
     indicator:['state','spotted','can_destroy','destroyed','visible','turn_started'],
-    battle:['num_turns','attacking_side','defending_side','winning_side','end_battle','terrify_used','casualties','unit_updates','retreated_units','visible','z']
+    battle:['num_turns','attacking_side','defending_side','winning_side','end_battle','terrify_used','casualties','unit_updates','report_updates','retreated_units','visible','z']
   };
   const gameFields=['turn','turn_count','turns_played_locally','player','player_winner','turn_actions','battle_reports','terrain_difficulty','terrain_build_difficulty','terrain_difficulty_with_roads','terrain_build_difficulty_with_roads','terrain_supply','sight_grid','spotted'];
   const victoryFields=['will_to_fight','troop_values','farm_values','city_values','town_values','forest_values','time_values','aggression','time_left','ratio_to_win'];

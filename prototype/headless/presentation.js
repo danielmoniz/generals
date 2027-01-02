@@ -39,7 +39,14 @@ Crafty.support = {setter:true, defineProperty:true};
   // Output.printBattles normally also clears presentation bookkeeping. Keep
   // that existing behavior while omitting HTML and decorative retreat blocks.
   Output.printBattles = function(){
-    for (const battle of Crafty('Battle').get()) battle.printed();
+    for (const battle of Crafty('Battle').get()) {
+      // The original renderer consumed these updates before clearing them.
+      // Retain the same bounded presentation report for each authenticated
+      // viewer; never retain entities or expose this raw list to a client.
+      battle.report_updates=(battle.unit_updates||[]).slice(-20).map(u=>({side:u.side,name:u.name,event:u.event,
+        alive:u.alive,quantity:u.quantity,active:u.active,injured:u.injured}));
+      battle.printed();
+    }
     Game.finished_battles = [];
   };
   var UI = {startGame:function(){},gameStarted:function(){},gameInProgress:function(){},gameVictory:function(){}};

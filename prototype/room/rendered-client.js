@@ -360,7 +360,30 @@ function render(){
       'Supply: '+u.supply+(u.maxSupply!==undefined?'/'+u.maxSupply:''),'Movement: '+Number(u.movement).toFixed(1)+'/'+u.maxMovement,
       'Dissent: '+Number(u.dissent||0).toFixed(2),u.battle?'In battle':'No battle',
       displayed.plannedTarget?'Target: '+displayed.plannedTarget.x+','+displayed.plannedTarget.y:'No planned move'])stats.append(el('span',text));
+    const a=u.armyStats,fmt=n=>Number(n).toLocaleString(undefined,{maximumFractionDigits:2});
+    if(a){
+      const stat=(key,label,description)=>{
+        if(!Number.isFinite(a[key]))return;
+        const node=el('span',label+': '+fmt(a[key]));node.dataset.stat=key;
+        if(description)node.title=description;stats.append(node);
+      };
+      stat('attack','Attack','Base combat ability; terrain, mood and circumstances can change the result.');
+      stat('defense','Defence','Base defensive ability; terrain, mood and circumstances can change the result.');
+      stat('sightRadius','Sight radius','Maximum sight radius; terrain and visibility rules may reduce it.');
+      stat('pillagePerActive','Pillage / active','Settlement supply-taking capacity per active soldier; capped by remaining stores.');
+      stat('supplyPerTroop','Supply / troop','Nominal supply needed by one troop each turn.');
+      stat('supplyUsePerTurn','Supply / turn','Nominal full-army use before local and city supplies are applied.');
+    }
     $('selected-info').append(stats);
+    if(a?.specialAbilities?.length){
+      const abilities=el('div','Abilities: '+a.specialAbilities.map(s=>s.replace(/^./,c=>c.toUpperCase())).join(', '));
+      abilities.dataset.stat='specialAbilities';$('selected-info').append(abilities);
+    }
+    if(a?.mood){
+      const mood=el('div','Mood: '+a.mood.status+(a.mood.improving?', improving':''));mood.dataset.stat='mood';
+      if(a.mood.reasons.length)mood.append(el('small',' · '+a.mood.reasons.join(', ')));
+      $('selected-info').append(mood);
+    }
   }
   $('tile-info').replaceChildren();$('tile-actions').replaceChildren();
   if(inspected){
@@ -370,6 +393,8 @@ function render(){
       $('tile-info').append(el('strong',(tile.name||tile.type)+' ('+x+','+y+')'),el('div',tile.visible?'Visible now':'Remembered terrain'));
       if([0,1].includes(known.owner))$('tile-info').append(el('div','Owner: '+colors[known.owner]));
       if(known.fire||known.ruined||known.pillaged||known.sacked)$('tile-info').append(el('div',[known.fire?'Fire':null,known.sacked?'Fully sacked':known.ruined?'Ruined':null,known.pillaged?'Pillaged':null].filter(Boolean).join(' · ')));
+      if(tile.road)$('tile-info').append(el('div',tile.supplyRoute?'Road · supply route':'Road'));
+      if(Number.isFinite(known.population))$('tile-info').append(el('div',(tile.visible?'Population: ':'Last known population: ')+Math.round(known.population).toLocaleString()));
       if(tile.visible&&['City','Town'].includes(tile.type)&&Number.isFinite(tile.supply))$('tile-info').append(el('div','Settlement supply stores: '+Math.round(tile.supply).toLocaleString()));
       for(const army of [...v.own,...v.enemies].filter(e=>e.at.x===x&&e.at.y===y))$('tile-info').append(el('div',(army.name||army.type)+' · '+army.type+' · '+(army.active??army.quantity)+'/'+army.quantity+' active · '+(army.side===v.side?'Own':'Enemy')+(army.battle?' · In battle':'')));
       if((canAct()||pendingOrder&&pendingOrder.command.unitId===u?.id&&routeKinds.includes(pendingOrder.command.kind))&&u&&tile.passable!==false){
@@ -388,6 +413,29 @@ function render(){
   }
   $('end-turn').disabled=!canAct()||!v.actions.some(a=>a.kind==='endTurn');
   $('surrender').disabled=!connected||pending||win!==null||!v.capabilities?.surrender;
+  $('active-battles').replaceChildren();
+  if(v.activeBattles?.length){
+    $('active-battles').append(el('h3','Active battles'));
+    // Selected participating army's battle comes first; other own battles
+    // remain available without exposing unrelated fights.
+    const battles=[...v.activeBattles].sort((a,b)=>Number(b.own.units.some(u=>u.id===selected))-Number(a.own.units.some(u=>u.id===selected)));
+    for(const b of battles){
+      const report=el('div',undefined,'battle-summary');
+      report.dataset.battle=b.at.x+','+b.at.y;
+      report.append(el('strong','Battle at '+b.at.x+','+b.at.y+' · '+b.rounds+' round'+(b.rounds===1?'':'s')));
+      for(const group of [b.own,b.opponent]){
+        if(!group){report.append(el('small','Opponent details currently out of sight.','muted'));continue}
+        const section=el('div',undefined,'battle-side');
+        section.append(el('strong',colors[group.side]+' · '+group.role),
+          el('div',group.active.toLocaleString()+' active · '+group.injured.toLocaleString()+' injured · '+group.quantity.toLocaleString()+' total'));
+        if(group.casualties!==null)section.append(el('div',group.casualties.toLocaleString()+' casualties last resolution','muted'));
+        for(const unit of group.units)section.append(el('div',unit.name+' · '+unit.type+(unit.rank===undefined?'':' · Rank '+unit.rank)+' · '+unit.active.toLocaleString()+' active','battle-unit'));
+        for(const update of group.updates)section.append(el('div',update.name+' · '+update.event+' · '+update.active.toLocaleString()+' active','battle-unit'));
+        report.append(section);
+      }
+      $('active-battles').append(report);
+    }
+  }
   $('recent-battles').replaceChildren();
   if(v.recentBattles?.length){
     $('recent-battles').append(el('h3','Recent battles'));

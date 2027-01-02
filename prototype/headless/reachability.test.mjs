@@ -58,3 +58,11 @@ test('enemy estimate is opt-in, uses public type and viewer-known state, and wit
  assert.deepEqual(RoutePlanner.enemyEstimate({...view,enemies:[{...enemy,battle:true}]},'e',5),[]);
  assert.deepEqual(RoutePlanner.enemyEstimate({...view,planning:null},'e',5),[]);
 });
+test('original retreat bonus is exactly one extra movement, but zero movement remains prohibited',()=>{
+ const p={size:{width:3,height:1},weights:[[1],[3],[1]],fires:[],friendly:[point(0,0)],enemies:[],stops:[]};
+ const base={id:'r',at:point(0,0),movement:2,maxMovement:4,battle:true,retreatBlocks:[],plannedPath:[]};
+ assert.deepEqual(RoutePlanner.reachableThisTurn(p,base),[point(1,0)]);
+ assert.equal(RoutePlanner.preview(p,base,command(base,point(1,0))).plannedThisTurn.length,1);
+ assert.deepEqual(RoutePlanner.reachableThisTurn(p,{...base,battle:false}),[]);
+ const exhausted={...base,movement:0};assert.deepEqual(RoutePlanner.reachableThisTurn(p,exhausted),[]);assert.equal(RoutePlanner.preview(p,exhausted,command(exhausted,point(1,0))),null);
+});
