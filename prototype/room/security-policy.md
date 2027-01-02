@@ -63,7 +63,13 @@ send it too), disallows static fixture credentials and the diagnostic
 `/play` page, and ignores local test clocks. The example Wrangler config
 enables hosted mode but intentionally lacks valid credentials/origin/expiry;
 it is not a deployment command. The original fixture's local-only action
-budget is 1,000/minute for the 500-event replay test.
+budget is 1,000/minute for the 500-event replay test. The [long-match candidate](../../docs/long-match-restoration.md)
+accepts `GENERALS_MAX_EVENTS=500` only for the exact persistent owner-only custom
+hostname (not the original domain canary or general hosted mode). An accepted
+move/replan, clear-route, unit action or End Turn advances the sequence; failed
+commands advance no sequence, although they still count against the rate budget.
+At the cap game state and reconnect remain available; new actions, including End
+Turn, are rejected. Expiry and other guards are unchanged.
 
 Create/admin and player-action budgets persist across process restart.
 Rejected malformed or stale actions count against the action budget.

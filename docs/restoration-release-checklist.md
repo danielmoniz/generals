@@ -46,10 +46,12 @@
    remain separate and private, never in source, URLs or logs.
 5. Use the exact canary opt-in: hosted mode, domain checkpoints, bounded
    compact replay; explicit lossless wire packing for Large. Keep **2 rooms,
-   180 accepted events/room, 256 KiB private frames, 768 KiB derived state,
+   180 accepted events/room on the original canary (500 only on the explicitly
+   reviewed persistent custom host [long-match candidate](long-match-restoration.md)),
+   256 KiB private frames, 768 KiB derived state,
    one-hour room and role TTLs**, unchanged socket/rate limits. Tiny–Medium
-   remain valid lower gates; Large is permitted only with packing. No cap
-   increases to make a failing test pass.
+   remain valid lower gates; Large is permitted only with packing. Do not raise other caps or change the owner-only audience to make a failing
+   test pass.
 
 The exact binding names and earlier setup procedure are in the
 [private checkpoint canary](private-small-checkpoint-canary.md) and

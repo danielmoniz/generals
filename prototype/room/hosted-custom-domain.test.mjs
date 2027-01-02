@@ -51,6 +51,16 @@ test('custom host is an exact owner-only opt-in with existing private caps',()=>
   const persistent={...env,GENERALS_HOSTED_PERSISTENT_SETUP:'1',GENERALS_SETUP_EXPIRES_AT_MS:undefined};
   assert.equal(hostedCustomDomain(persistent),true);
   assert.equal(loadPolicy(persistent).setupExpiry,null);
+  const extended={...persistent,GENERALS_MAX_EVENTS:'500'};
+  assert.equal(hostedCustomDomain(extended),true);
+  assert.equal(loadPolicy(extended).eventLimit,500);
+  assert.equal(loadPolicy(extended).roomTtl,3600000);
+  assert.equal(loadPolicy(extended).capabilityTtl,3600000);
+  assert.equal(loadPolicy(extended).actionRate,120);
+  assert.throws(()=>loadPolicy({...env,GENERALS_MAX_EVENTS:'500'}),/policy-invalid/);
+  assert.throws(()=>loadPolicy({...legacy,GENERALS_MAX_EVENTS:'500'}),/policy-invalid/);
+  for(const value of ['181','499','501','1000','Infinity','0'])assert.throws(()=>loadPolicy({...extended,GENERALS_MAX_EVENTS:value}),/policy-invalid/,value);
+  for(const [key,value] of [['GENERALS_ALLOWED_ORIGIN',canary],['GENERALS_ACCESS_EMAILS',email+',guest@example.invalid'],['GENERALS_HOSTED_PERSISTENT_SETUP','0'],['GENERALS_MAX_ROOMS','3'],['GENERALS_ROOM_TTL_MS','3600001'],['GENERALS_WIRE_PACKING','0']])assert.throws(()=>loadPolicy({...extended,[key]:value}),/policy-invalid/,key);
   assert.equal(loadPolicy({...persistent,GENERALS_SETUP_EXPIRES_AT_MS:'1'}).setupExpiry,null);
   assert.equal(loadPolicy({...env,GENERALS_SETUP_EXPIRES_AT_MS:'1'}).setupExpiry,1);
   assert.throws(()=>loadPolicy({...legacy,GENERALS_HOSTED_PERSISTENT_SETUP:'1'}),/policy-invalid/);
@@ -68,7 +78,7 @@ test('custom host is an exact owner-only opt-in with existing private caps',()=>
 test('custom host signed Access, rendered assets, exact origin, Large role isolation and reconnect',{timeout:60000},async()=>{
   // An already expired old setup window must not limit a signed owner on
   // the expressly opted-in custom domain. Access JWT expiration still does.
-  const env={...config(),GENERALS_HOSTED_PERSISTENT_SETUP:'1',GENERALS_SETUP_EXPIRES_AT_MS:'1'},keys=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
+  const env={...config(),GENERALS_HOSTED_PERSISTENT_SETUP:'1',GENERALS_SETUP_EXPIRES_AT_MS:'1',GENERALS_MAX_EVENTS:'500'},keys=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
   const jwk={...await crypto.subtle.exportKey('jwk',keys.publicKey),kid:'test-key',alg:'RS256',use:'sig'};
   const enc=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
   async function sign(claims={}){

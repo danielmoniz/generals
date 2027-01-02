@@ -11,6 +11,13 @@ function bounded(env,key,fallback,min,max,hosted){
 }
 const originalCanaryOrigin='https://generals-private-canary.daniel-moniz.workers.dev';
 const privateCustomOrigin='https://generals.danielmoniz.com';
+// The longer cap is an explicit, exact owner-only persistent-domain opt-in.
+// Keep the old canary and legacy custom bindings accepted at 180.
+const shortHostedEvents=180,longHostedEvents=500;
+function allowedCanaryEventLimit(env,custom,persistent){
+  return env.GENERALS_MAX_EVENTS===String(shortHostedEvents)||(
+    custom==='1'&&persistent==='1'&&env.GENERALS_MAX_EVENTS===String(longHostedEvents));
+}
 // Explicit choice of one private hostname, not a general-purpose host allowlist.
 // Runtime config is not proof of edge Access: verify the exact hostname policy
 // and distinct app audience separately before deployment.
@@ -28,7 +35,7 @@ export function hostedDomainCanary(env) {
     /^[a-f0-9]{64}$/.test(env.GENERALS_ACCESS_AUD||'')&&
     /^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(owner)&&env.GENERALS_ACCESS_EMAILS===owner&&
     env.GENERALS_MAX_ROOMS==='2'&&(['tiny','small','medium'].includes(env.GENERALS_MAX_MAP_SIZE)||(env.GENERALS_MAX_MAP_SIZE==='large'&&env.GENERALS_WIRE_PACKING==='1'))&&
-    env.GENERALS_MAX_EVENTS==='180'&&env.GENERALS_MAX_FRAME_BYTES==='262144'&&
+    allowedCanaryEventLimit(env,custom,persistent)&&env.GENERALS_MAX_FRAME_BYTES==='262144'&&
     env.GENERALS_ROOM_TTL_MS==='3600000'&&env.GENERALS_CAPABILITY_TTL_MS==='3600000'&&
     !env.GENERALS_ROOMS&&tokenPattern.test(env.GENERALS_SETUP_SECRET||'')&&
     (persistent==='1'||validEpoch(Number(env.GENERALS_SETUP_EXPIRES_AT_MS)));
@@ -72,7 +79,8 @@ export function loadPolicy(env) {
     createRate:bounded(env,'GENERALS_CREATES_PER_MINUTE',hosted?6:24,1,hosted?12:120,hosted),
     adminRate:bounded(env,'GENERALS_ADMIN_PER_MINUTE',hosted?12:30,1,hosted?30:120,hosted),
     actionRate:bounded(env,'GENERALS_ACTIONS_PER_MINUTE',120,1,hosted?120:1000,hosted),
-    eventLimit:bounded(env,'GENERALS_MAX_EVENTS',hosted?180:500,1,hosted?200:500,hosted),
+    eventLimit:bounded(env,'GENERALS_MAX_EVENTS',hosted?shortHostedEvents:longHostedEvents,1,
+      hosted&&!(domainCanary&&persistentSetup)?200:longHostedEvents,hosted),
     frameLimit:bounded(env,'GENERALS_MAX_FRAME_BYTES',hosted?262144:1048576,16384,hosted?262144:4194304,hosted),
     socketsPerRole:bounded(env,'GENERALS_MAX_SOCKETS_PER_ROLE',hosted?2:4,1,hosted?2:8,hosted)
   };

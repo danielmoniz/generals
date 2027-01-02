@@ -1,5 +1,7 @@
 // Opt-in, bounded local Workerd validation. No deployment or hosted configuration.
-// node prototype/room/scale-validation.mjs [small42|medium7|medium2026|medium42|large42|large7]
+// node prototype/room/scale-large-gate.mjs [small42|medium7|medium2026|medium42|large42|large7] [--long-match]
+// The long-match case adds deliberate distinct route revisions before the
+// original intended move, exercising real accepted events until natural victory.
 import assert from 'node:assert/strict';
 import {decodeWireFrame} from './wire-frame.mjs';
 import {randomBytes} from 'node:crypto';
@@ -15,7 +17,8 @@ import RoutePlanner from '../../public/src/route_planner.js';
 import {encodeDomainRecord,decodeDomainRecord} from './domain-storage-codec.mjs';
 const here=dirname(fileURLToPath(import.meta.url));
 const rt={recordTrace:false,compactTurns:true};
-const FRAME=262144,DOMAIN=786432,MAX_EVENTS=180;
+const longMatch=process.argv.includes('--long-match');
+const FRAME=262144,DOMAIN=786432,MAX_EVENTS=longMatch?500:180;
 const cases=[
   ['small42',42,'small','black_forest',['mongols','carthage'],true,20],
   ['medium7',7,'medium','test',['aztecs','romans'],false,18],
@@ -105,7 +108,7 @@ async function run([name,seed,map_size,location,factions,city_based_supply,limit
     if(predicted){const after=frames[side].view.own.find(x=>x.id===u.id);for(const k of ['plannedPath','plannedTurns','plannedTarget','plannedThisTurn'])assert.deepEqual(after[k],predicted[k]);}
     if(command.kind==='unitAction')metric.types[command.action]=(metric.types[command.action]||0)+1;
     if(command.kind==='endTurn'){
-      const checkpoint=reference.exportDomainCheckpoint();metric.domain.push(bytes(checkpoint));const start=performance.now(),pack=encodeDomainRecord(checkpoint);metric.encodeMs.push(performance.now()-start);metric.encoded.push(bytes(pack));const decodeStart=performance.now(),decoded=decodeDomainRecord(pack,2);metric.decodeMs.push(performance.now()-decodeStart);assert.equal(JSON.stringify(decoded),JSON.stringify(checkpoint));metric.compact.push(bytes(reference.completedTurns.at(-1)));metric.turns++;
+      const checkpoint=reference.exportDomainCheckpoint();metric.domain.push(bytes(checkpoint));if(longMatch){metric.turnActionsBytes=Math.max(metric.turnActionsBytes||0,bytes(checkpoint.game.turn_actions??null));metric.battleReportsBytes=Math.max(metric.battleReportsBytes||0,bytes(checkpoint.game.battle_reports??null));}const start=performance.now(),pack=encodeDomainRecord(checkpoint);metric.encodeMs.push(performance.now()-start);metric.encoded.push(bytes(pack));const decodeStart=performance.now(),decoded=decodeDomainRecord(pack,2);metric.decodeMs.push(performance.now()-decodeStart);assert.equal(JSON.stringify(decoded),JSON.stringify(checkpoint));metric.compact.push(bytes(reference.completedTurns.at(-1)));metric.turns++;
       // If over the storage cap, verify the exact in-memory state still restores. Runtime persistence must skip oversized rows.
       if(map_size==='large'&&metric.turns%6===0){const rebuilt=restoreDomainMatch(seed,options,reference.log,reference.completedTurns,checkpoint,rt);assert.deepEqual(rebuilt.snapshot(),reference.snapshot());metric.restoreChecks++;}
       if(metric.turns%5===0)console.log('PROGRESS '+JSON.stringify({name,seq,turns:metric.turns,lastDomain:metric.domain.at(-1),maxFrame:Math.max(...metric.frames),types:metric.types}));
@@ -137,7 +140,7 @@ async function run([name,seed,map_size,location,factions,city_based_supply,limit
   };
   try{
     await open();metric.tiles=frames[0].view.size.width*frames[0].view.size.height;
-    for(let turn=0;turn<limit&&frames[0].view.winner===null&&seq<MAX_EVENTS-12;turn++){
+    for(let turn=0;turn<(longMatch?100:limit)&&frames[0].view.winner===null&&seq<MAX_EVENTS-12;turn++){
       const side=frames[0].view.turn,own=frames[side].view.own;
       let waking=false;
       if([4,9,13].includes(turn)){await mf.unsafeEvictDurableObject('','GeneralsRoom',{name:'scale',webSockets:'hibernate'});waking=true;}
@@ -145,13 +148,19 @@ async function run([name,seed,map_size,location,factions,city_based_supply,limit
       for(let i=0;i<own.length&&seq<MAX_EVENTS-1;i++){
         const id=own[i].id;
         if(i%2===0&&seq<MAX_EVENTS-2)await perform(chooseAction(frames[side].view,id,turn));
-        await perform(chooseMove(frames[side].view,id,i,turn));
+        const intended=chooseMove(frames[side].view,id,i,turn);
+        if(longMatch&&intended){
+          const alternatives=frames[side].view.actions.filter(a=>a.kind==='move'&&a.unitId===id&&JSON.stringify(a)!==JSON.stringify(intended));
+          for(let r=0;r<3&&r<alternatives.length&&seq<MAX_EVENTS-2;r++)await perform(alternatives[(turn*17+r*13)%alternatives.length]);
+        }
+        if(seq<MAX_EVENTS-1)await perform(intended);
       }
       await perform({kind:'endTurn'});
       if(turn===5)await recover(false);
       if(turn===11)await recover(true);
     }
     metric.winner=frames[0].view.winner;
+    if(longMatch)assert(metric.winner!==null&&seq>180&&seq<MAX_EVENTS,'long match must finish beyond old event cap');
     await recover(false);
     assert(metric.domain.length>0&&metric.restoreChecks+metric.missingDomainChecks>=2&&metric.wake.length>0);
     assert(metric.encoded.every(n=>n<=DOMAIN),'a packed boundary snapshot exceeded domain cap');
