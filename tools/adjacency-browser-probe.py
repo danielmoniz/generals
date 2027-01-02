@@ -24,6 +24,10 @@ try:
             page.locator('#connect').click()
             page.locator('#status[data-seq="0"]').wait_for(timeout=90000)
         seq=0;page=pages[0];id='side0_number0'
+        page.evaluate("""() => {
+          window.menuEvents=[];
+          document.addEventListener('contextmenu',e=>queueMicrotask(()=>window.menuEvents.push({prevented:e.defaultPrevented,shift:e.shiftKey})),true);
+        }""")
         def ack():
             global seq
             seq+=1
@@ -55,6 +59,17 @@ try:
         first=unit()['plannedPath']
         plan(11,2,True)
         assert unit()['plannedPath'][:len(first)]==first
+        menus=page.evaluate('window.menuEvents')
+        # Real physical right clicks are delivered, not synthetic DOM events.
+        # Firefox's Shift modifier may deliberately bypass DOM menu dispatch;
+        # every dispatched menu event must nevertheless have been cancelled.
+        assert menus and all(m['prevented'] for m in menus),menus
+        # Menu-free equivalent via Shift-left, same authoritative route.
+        plan(12,2)
+        prefix=unit()['plannedPath']
+        tile(11,2).click(modifiers=['Shift']);ack()
+        assert unit()['plannedPath'][:len(prefix)]==prefix
+        assert unit()['plannedPath'][-1]=={'x':11,'y':2}
         # Reset the route, then test the accessible Queue here button for parity.
         plan(12,2)
         prefix=unit()['plannedPath']

@@ -3,7 +3,7 @@
 Decisions use only the private view delivered to each browser. Commands are
 made through visible unit cards, map tiles and buttons, never injected via WS.
 """
-import argparse,json,os,subprocess,time
+import argparse,base64,json,os,subprocess,time
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 ROOT=Path(__file__).resolve().parents[1]
@@ -25,12 +25,13 @@ def run(seed,port,fire,screenshots=None,dynamic=False,planning=False,admin=False
                 pages=[b.new_page(viewport={'width':1300,'height':850}) for b in browsers]
                 if feedback:
                     for page in pages:page.add_init_script('(() => {\n const send=WebSocket.prototype.send;\n window.actionDelay=0;window.rejectNext=false;window.orderSends=0;\n WebSocket.prototype.send=function(data){\n   const msg=JSON.parse(data),socket=this;window.orderSends++;\n   if(window.rejectNext){window.rejectNext=false;msg.seq--;}\n   const transmit=()=>{if(socket.readyState===1)send.call(socket,JSON.stringify(msg));};\n   if(window.actionDelay)setTimeout(transmit,window.actionDelay);else transmit();\n };\n})()')
-                errors=[];assets=set()
+                errors=[];assets=set();sprite_requests=[]
                 for page in pages:
                     page.on('pageerror',lambda e:errors.append(str(e)))
                     page.on('console',lambda e:errors.append(e.text) if e.type=='error' else None)
                     page.on('response',lambda r:assets.add(r.url) if '/game-assets/' in r.url and r.status==200 else errors.append(str(r.status)+' '+r.url) if r.status>=400 else None)
                     page.on('dialog',lambda d:d.accept())
+                    page.on('request',lambda r:sprite_requests.append(r.url) if '/game-assets/assets/unit_sprites/' in r.url else None)
                 def frame(page):
                     page.locator('#status[data-seq]').wait_for()
                     return page.evaluate('window.generalsFrame')
@@ -57,31 +58,24 @@ def run(seed,port,fire,screenshots=None,dynamic=False,planning=False,admin=False
                     page.locator('#overlay-supply').check()
                     page.locator('#overlay-units').uncheck();assert page.locator('.unit-sprite').count()==0
                     page.locator('#overlay-units').check();assert page.locator('.unit-sprite').count()>0
-                    # Reproduce the reported tiny Jaguar Warrior text: a
-                    # failed sprite request must not expose the image ALT on
-                    # the map. Original artwork must recover after normal load.
+                    # Unit art is part of the authenticated client module,
+                    # not a request for every map/roster redraw. Simulate a
+                    # flaky or denied asset endpoint; visible sprites still load.
                     jaguar='**/assets/unit_sprites/jaguar_warrior_aztecs.png'
-                    broken=page.locator('.unit-sprite[src$="jaguar_warrior_aztecs.png"]')
+                    broken=page.locator('.unit-sprite[data-sprite$="jaguar_warrior_aztecs.png"]')
                     assert broken.count()>0
                     broken.first.evaluate("e=>e.decode()")
                     assert broken.first.evaluate("e=>e.naturalWidth")==32
-                    before_errors=len(errors)
-                    page.route(jaguar,lambda route:route.abort('failed'))
-                    page.locator('#overlay-units').uncheck()
-                    page.locator('#overlay-units').check()
-                    fallback=page.locator('.unit-sprite.sprite-unavailable + .unit-fallback')
-                    fallback.first.wait_for()
-                    assert broken.first.get_attribute('alt')=='' and not broken.first.is_visible()
-                    assert fallback.first.inner_text()=='◆'
-                    assert 'Jaguar Warrior' in page.locator('#units').inner_text()
-                    # Only deliberate request abort errors are expected.
-                    assert all('net::ERR_FAILED' in e for e in errors[before_errors:]),errors
-                    del errors[before_errors:]
-                    page.unroute(jaguar)
+                    before_errors=len(errors);requests=[]
+                    page.route(jaguar,lambda route:(requests.append(route.request.url),route.abort('failed')))
                     page.locator('#overlay-units').uncheck()
                     page.locator('#overlay-units').check()
                     broken.first.evaluate("e=>e.decode()")
-                    assert broken.first.is_visible() and not fallback.count()
+                    assert broken.first.get_attribute('alt')=='' and broken.first.is_visible()
+                    assert 'Jaguar Warrior' in page.locator('#units').inner_text()
+                    assert not requests and len(errors)==before_errors,errors
+                    assert not page.locator('.unit-sprite.sprite-unavailable + .unit-fallback').count()
+                    page.unroute(jaguar)
                 def connect(side):
                     page=pages[side];page.goto(url+'/game')
                     page.locator('#room').fill(room);page.locator('#token').fill(tokens[side]);page.locator('#connect').click()
@@ -90,7 +84,7 @@ def run(seed,port,fire,screenshots=None,dynamic=False,planning=False,admin=False
                 if screenshots:
                     screenshots.mkdir(parents=True,exist_ok=True)
                     pages[0].locator('#game').screenshot(path=screenshots/f'{"dynamic" if dynamic else "fire" if fire else "no-fire"}-initial.png')
-                battle_markers=0;retreat_edges=0;mixed_stacks=0
+                battle_markers=0;retreat_edges=0;mixed_stacks=0;checked_sprite_pixels=set()
                 def verify():
                     nonlocal private,battle_markers,retreat_edges,mixed_stacks
                     for side,f in enumerate(frames):
@@ -98,6 +92,35 @@ def run(seed,port,fire,screenshots=None,dynamic=False,planning=False,admin=False
                         view=f['view'];assert view['side']==side
                         assert all(u['side']==side for u in view['own'])
                         assert all(u['side']!=side and 'plannedPath' not in u and 'supply' not in u for u in view['enemies'])
+                        # Exact rendered occupancy, both sides: no stale marker
+                        # at vacated locations and no hidden-enemy artwork.
+                        expected={}
+                        for army in view['own']+view['enemies']:
+                            at=army['at'];key=f"{at['x']},{at['y']}"
+                            assert army['side']==side or view['terrain'][at['x']][at['y']]['visible']
+                            expected.setdefault(key,[]).append(army)
+                        actual=pages[side].locator('.tile:has(.unit-sprite)').evaluate_all(
+                            "async tiles=>{await Promise.all(tiles.map(t=>t.querySelector('img').decode()));return tiles.map(t=>({key:t.dataset.x+','+t.dataset.y,sprite:t.querySelector('img').dataset.sprite,width:t.querySelector('img').naturalWidth,fallback:t.querySelector('img').classList.contains('sprite-unavailable')}));}")
+                        assert set(expected)=={x['key'] for x in actual}
+                        for x in actual:
+                            allowed={'assets/unit_sprites/'+a['sprite'].removeprefix('spr_')+'.png' for a in expected[x['key']]}
+                            assert x['sprite'] in allowed and x['width']>0 and not x['fallback'],x
+                            sprite=x['sprite']
+                            if (side,sprite) not in checked_sprite_pixels:
+                                original=base64.b64encode((ROOT/'public'/sprite).read_bytes()).decode('ascii')
+                                actualSprite=pages[side].locator(f'.unit-sprite[data-sprite="{sprite}"]').first
+                                assert actualSprite.get_attribute('src')=='data:image/png;base64,'+original
+                                assert actualSprite.evaluate("""async (img, b64)=>{
+                                  const png=new Blob([Uint8Array.from(atob(b64),c=>c.charCodeAt(0))],{type:'image/png'});
+                                  const bitmap=await createImageBitmap(png);
+                                  const canvas=document.createElement('canvas');canvas.width=bitmap.width;canvas.height=bitmap.height;
+                                  const ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.drawImage(bitmap,0,0);
+                                  const expected=ctx.getImageData(0,0,canvas.width,canvas.height).data;
+                                  ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(img,0,0);
+                                  const actual=ctx.getImageData(0,0,canvas.width,canvas.height).data;
+                                  bitmap.close();return expected.some(v=>v!==0)&&expected.every((v,i)=>v===actual[i]);
+                                }""",original)
+                                checked_sprite_pixels.add((side,sprite))
                         for army in view['own']+view['enemies']:
                             if not army['battle']:continue
                             tile=pages[side].locator(f'.tile[data-x="{army["at"]["x"]}"][data-y="{army["at"]["y"]}"]')
@@ -333,6 +356,7 @@ def run(seed,port,fire,screenshots=None,dynamic=False,planning=False,admin=False
                         assert page.locator('#end-turn').is_disabled() and page.locator('#surrender').is_disabled()
                     assert battle_markers>0 and mixed_stacks>0 and retreat_edges>0,(battle_markers,mixed_stacks,retreat_edges)
                 assert private and len(assets)>4,(private,len(assets))
+                assert not sprite_requests,sprite_requests
                 if screenshots:pages[0].locator('#game').screenshot(path=screenshots/f'{"dynamic" if dynamic else "fire" if fire else "no-fire"}-end.png')
                 if admin:
                     admin_action('delete-room')

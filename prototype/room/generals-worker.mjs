@@ -497,7 +497,7 @@ export default {
         .replace('Private room administration (setup key required)','Private room administration (owner sign-in required)');
       return new Response(page,{headers:{
       'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff',
-      'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self' "+(url.protocol==='https:'?'wss:':'ws:')+'//'+url.host+"; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+      'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' "+(url.protocol==='https:'?'wss:':'ws:')+'//'+url.host+"; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"
     }});
     }
     if(pathname==='/game-client.js')return new Response(renderedClient,{headers:{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-store'}});

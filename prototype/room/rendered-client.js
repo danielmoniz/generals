@@ -56,7 +56,7 @@ const messages={
   'room-deleted':'This room has been deleted.',
   'room-limit':'The host has reached its room limit. Clean expired rooms or try later.',
   'rate-limit':'Too many requests. Wait a little before trying again.',
-  'prototype-event-limit':'This prototype match reached its event limit.',
+  'prototype-event-limit':'This match reached its safety limit. You can still view it, but no more actions are accepted.',
   'frame-limit':'The resulting state exceeds the configured match limit.',
   'invalid-action':'That order is unavailable. Choose a current legal action.',
   'action-failed':'The server could not safely complete that order. Reconnect to check the latest state.',
@@ -83,7 +83,11 @@ function image(u,v,cls){
   // A failed PNG must not paint its ALT text over the tiny map tile.
   node.alt='';node.setAttribute('aria-hidden','true');
   node.onerror=()=>node.classList.add('sprite-unavailable');
-  if(src)node.src=assets+src;else node.classList.add('sprite-unavailable');return node;
+  // The source is an allowlisted, build-time PNG, not player or server input.
+  // Same data for both roles; no auth-dependent network failures on redraw.
+  if(src&&Object.hasOwn(UNIT_SPRITES,src)){node.dataset.sprite=src;node.src='data:image/png;base64,'+UNIT_SPRITES[src]}
+  else node.classList.add('sprite-unavailable');
+  return node;
 }
 function dynamic(tile){return tile.visible?tile:(tile.lastKnown||{})}
 function color(tile,v){
@@ -142,7 +146,7 @@ function outline(parent,x,y,inRegion,path){
 }
 function drawTile(v,x,y,overlays){
   const tile=v.terrain[x][y],known=dynamic(tile),key=x+','+y,b=el('button',undefined,'tile');
-  const own=v.own.filter(u=>u.at.x===x&&u.at.y===y),enemy=v.enemies.filter(u=>u.at.x===x&&u.at.y===y);
+  const own=v.own.filter(u=>u.at.x===x&&u.at.y===y),enemy=tile.visible?v.enemies.filter(u=>u.at.x===x&&u.at.y===y):[];
   const unit=own.find(u=>u.id===selected)||own[0]||enemy[0];
   b.dataset.x=x;b.dataset.y=y;b.dataset.type=tile.type;b.dataset.visible=String(tile.visible);
   b.style.backgroundColor=color(tile,v);
@@ -194,11 +198,7 @@ function drawTile(v,x,y,overlays){
     [...own,...enemy].some(u=>u.battle)?'Battle in progress':null,
     ...($('overlay-retreat').checked?(overlays.blocks.get(key)||[]).map(d=>'Retreat blocked ('+d+')'):[])].filter(Boolean).join(' · ');
   b.dataset.baseTitle=title;
-  b.onclick=()=>{inspected={x,y};inspectedEnemy=!planningMode&&!own.length?enemy[0]?.id||null:null;if(!planningMode&&own.length){const i=own.findIndex(u=>u.id===selected);selected=own[(i+1)%own.length].id}render()};
-  // Use physical button input: Firefox skips contextmenu on Shift-right-click.
-  // The native event, where supplied, is canceled without dispatching twice.
-  b.onpointerdown=e=>{if(e.button===2){e.preventDefault();target(x,y,e.shiftKey)}};
-  b.oncontextmenu=e=>e.preventDefault();
+  b.onclick=e=>{if(e.shiftKey){target(x,y,true);return;}inspected={x,y};inspectedEnemy=!planningMode&&!own.length?enemy[0]?.id||null:null;if(!planningMode&&own.length){const i=own.findIndex(u=>u.id===selected);selected=own[(i+1)%own.length].id}render()};
   return b;
 }
 function decorateTile(b,moves,path,turns,selectedAt,optimistic,zone,enemyRange){
@@ -520,7 +520,29 @@ function connect(){
   socket.onerror=()=>{if(ws===socket){$('error').textContent='Unable to connect. Check the room and player token.';$('connect').disabled=false}};
   socket.onclose=e=>{if(ws===socket){connected=false;clearPending();clearDeferred();$('setup-grid').hidden=false;$('connect').disabled=false;if(e.reason)$('error').textContent=messageFor(e.reason);render()}};
 }
-$('board').addEventListener('contextmenu',e=>e.preventDefault());
+// Delegate right-button input to the stable board. Browsers can deliver
+// contextmenu after a synchronous board redraw removes the original tile;
+ // capture it at document level when the gesture began on the board.
+const boardInput=$('board');
+let boardRightGestureUntil=0;
+function inputTile(e){const tile=e.target.closest?.('.tile');return tile&&boardInput.contains(tile)?tile:null;}
+boardInput.addEventListener('pointerdown',e=>{
+  const tile=inputTile(e);
+  if(e.button!==2||!tile)return;
+  e.preventDefault();boardRightGestureUntil=performance.now()+2000;
+  target(Number(tile.dataset.x),Number(tile.dataset.y),e.shiftKey);
+},true);
+document.addEventListener('pointerdown',e=>{if(e.button!==2||!inputTile(e))boardRightGestureUntil=0;},true);
+document.addEventListener('mousedown',e=>{
+  if(e.button===2&&(inputTile(e)||performance.now()<boardRightGestureUntil))e.preventDefault();
+},true);
+document.addEventListener('contextmenu',e=>{
+  if(boardInput.contains(e.target)||performance.now()<boardRightGestureUntil)e.preventDefault();
+  boardRightGestureUntil=0;
+},true);
+// Firefox intentionally bypasses site contextmenu cancellation on physical
+// Shift+right-click. Shift+left-click uses exactly the same queue command
+// without invoking that browser-native override.
 $('join-form').onsubmit=e=>{e.preventDefault();connect()};
 $('disconnect').onclick=()=>{if(ws)ws.close()};
 $('end-turn').onclick=()=>send({kind:'endTurn'});
