@@ -187,7 +187,7 @@ def run(seed,port,fire,screenshots=None,dynamic=False,planning=False,admin=False
                     assert immediate.count()>0 and later.count()>0
                     assert immediate.first.evaluate("e=>getComputedStyle(e,'::after').borderTopStyle")=='solid'
                     assert immediate.first.evaluate("e=>getComputedStyle(e,'::before').backgroundColor")!='rgba(0, 0, 0, 0)'
-                    assert later.first.evaluate("e=>e.getAttribute('aria-label').includes('legal move')")==False
+                    assert later.first.evaluate("e=>e.getAttribute('aria-label').includes('reachable this turn')")==False
                     route={(p['x'],p['y']) for p in path()}
                     for other in frames[0]['view']['own'][1:]:
                         reachable={(a['target']['x'],a['target']['y']) for a in frames[0]['view']['actions']

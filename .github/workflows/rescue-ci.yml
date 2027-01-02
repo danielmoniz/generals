@@ -44,12 +44,13 @@ jobs:
       - run: |
           python3 -m venv /tmp/generals-ci
           /tmp/generals-ci/bin/python -m pip install playwright==1.62.0
-          /tmp/generals-ci/bin/python -m playwright install --with-deps chromium
+          /tmp/generals-ci/bin/python -m playwright install --with-deps chromium firefox
       - run: |
           /tmp/generals-ci/bin/python tools/rendered-browser-probe.py --fire both
           /tmp/generals-ci/bin/python tools/rendered-browser-probe.py --planning
           /tmp/generals-ci/bin/python tools/route-feedback-probe.py
           /tmp/generals-ci/bin/python tools/adjacency-browser-probe.py
+          BROWSER_ENGINE=firefox /tmp/generals-ci/bin/python tools/adjacency-browser-probe.py
           /tmp/generals-ci/bin/python tools/rendered-browser-probe.py --admin
           /tmp/generals-ci/bin/python tools/rendered-browser-probe.py --feedback
           /tmp/generals-ci/bin/python tools/ordered-action-wire-probe.py

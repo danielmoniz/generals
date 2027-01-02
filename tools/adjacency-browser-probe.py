@@ -11,9 +11,12 @@ server=subprocess.Popen(['node','prototype/room/local-match-server.mjs'],cwd=ROO
 try:
     fixture=json.loads(server.stdout.readline())
     with sync_playwright() as p:
-        launch={'headless':True,'args':['--no-sandbox','--disable-gpu']}
-        if os.getenv('CHROMIUM_PATH'):launch['executable_path']=os.environ['CHROMIUM_PATH']
-        browsers=[p.chromium.launch(**launch) for _ in range(2)]
+        engine=os.getenv('BROWSER_ENGINE','chromium')
+        launch={'headless':True}
+        if engine=='chromium':
+            launch['args']=['--no-sandbox','--disable-gpu']
+            if os.getenv('CHROMIUM_PATH'):launch['executable_path']=os.environ['CHROMIUM_PATH']
+        browsers=[getattr(p,engine).launch(**launch) for _ in range(2)]
         pages=[b.new_page(viewport={'width':1300,'height':850}) for b in browsers]
         for i,page in enumerate(pages):
             page.goto(fixture['url'].rstrip('/')+'/game')
@@ -37,7 +40,27 @@ try:
             pages[side].locator('#end-turn').click();ack()
         plan(14,0);end(0);end(1)
         assert unit()['at']=={'x':7,'y':1}
-        plan(12,2);plan(11,2,True)
+        projection=page.evaluate('window.generalsFrame.view')
+        highlighted={(int(t['x']),int(t['y'])) for t in page.locator('.tile.legal').evaluate_all('(ts)=>ts.map(t=>({x:t.dataset.x,y:t.dataset.y}))')}
+        advertised={(a['target']['x'],a['target']['y']) for a in projection['actions'] if a['kind']=='move' and a['unitId']==id}
+        assert highlighted==advertised
+        assert page.locator('.enemy-stop-zone').count()>0
+        assert tile(12,2).locator('.enemy-stop-zone').count()==1
+        assert tile(12,2).evaluate("e=>e.classList.contains('legal')")
+        tile(13,2).click()
+        assert 'Estimated range' in page.locator('#range-note').inner_text()
+        assert page.locator('.enemy-range-estimate').count()>0
+        assert all('movement' not in u and 'plannedPath' not in u for u in projection['enemies'])
+        plan(12,2)
+        first=unit()['plannedPath']
+        plan(11,2,True)
+        assert unit()['plannedPath'][:len(first)]==first
+        # Reset the route, then test the accessible Queue here button for parity.
+        plan(12,2)
+        prefix=unit()['plannedPath']
+        tile(11,2).click();page.locator('#queue-here').click();ack()
+        assert unit()['plannedPath'][:len(prefix)]==prefix
+        assert page.locator('.enemy-range-estimate').count()==0
         assert unit()['plannedThisTurn'][-1]=={'x':12,'y':2}
         assert unit()['plannedTurns'][-1]=={'x':11,'y':2,'turn':2}
         assert tile(12,2).evaluate("e=>e.classList.contains('route-color-1')")
@@ -47,7 +70,7 @@ try:
         end(0);assert unit()['at']=={'x':12,'y':2}
         end(1);assert unit()['plannedThisTurn']==[{'x':11,'y':2}]
         end(0);assert unit()['at']=={'x':11,'y':2}
-        print(json.dumps({'accepted':seq,'firstEnd':[12,2],'secondEnd':[11,2],'colorParity':True,'privatePath':True}))
+        print(json.dumps({'accepted':seq,'firstEnd':[12,2],'secondEnd':[11,2],'colorParity':True,'privatePath':True,'queueButton':True,'knownInfluence':True,'estimatedEnemyRange':True}))
         for b in browsers:b.close()
 finally:
     server.terminate();server.wait(timeout=20)
