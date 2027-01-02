@@ -76,7 +76,7 @@ checkpoint/wire and socket limits; do not increase them.
 | `GENERALS_SETUP_SECRET` | Distinct secret (64 lower-case hex) |
 | `GENERALS_HOSTED_PERSISTENT_SETUP` | `1` for verified owner-only custom domain; absent or `0` retains the time gate |
 | `GENERALS_SETUP_EXPIRES_AT_MS` | Optional only with persistent setup; otherwise required absolute epoch milliseconds |
-| `GENERALS_MAX_ROOMS`, `GENERALS_MAX_EVENTS` | `2`, `180` |
+| `GENERALS_MAX_ROOMS`, `GENERALS_MAX_EVENTS` | `2`, `180` legacy; explicit `500` only for the reviewed persistent custom-host [long-match candidate](long-match-restoration.md) |
 | `GENERALS_MAX_FRAME_BYTES` | `262144` |
 | `GENERALS_ROOM_TTL_MS`, `GENERALS_CAPABILITY_TTL_MS` | `3600000`, `3600000` |
 | `GENERALS_MAX_MAP_SIZE`, `GENERALS_WIRE_PACKING` | `large`, `1` (or smaller enabled map gate) |
@@ -85,6 +85,12 @@ No fixtures, no `GENERALS_DOMAIN_CADENCE=1`, no
 `GENERALS_COMPACT_TURNS=0`, no public route or paid features. 768 KiB
 derived-state cap remains unchanged. Public access and a portfolio link
 are different launch decisions.
+
+The optional 500-event binding does not reset or migrate in-progress rooms.
+It requires exact owner-only persistent custom-domain configuration and leaves
+all other limits unchanged. Set the binding only for the reviewed candidate;
+the old canary remains at 180. Retain the pre-upgrade compatible version/config
+for rollback (which makes longer existing rooms read-only at that cap).
 
 ## Verification in development
 
