@@ -71,3 +71,14 @@ The exact binding names and earlier setup procedure are in the
   the namespace or migrate storage as a rollback shortcut.
 - Record tested version, actual outcome and limits. Public hosting, broader
   access, production domain changes and new costs require separate review.
+
+## Project closure
+
+Once the exact stable release passes the owner's authenticated private
+verification: preserve a versioned stable tag and compatible rollback,
+then separately verify and approve the `generals.danielmoniz.com` route,
+DNS/TLS, Access and intended audience before making it live. Only after the
+actual destination opens as intended, add and verify a genuine link from
+Daniel's personal website (including its access expectations). This public
+hostname and portfolio link are follow-up steps, not part of the private
+preview gate. A basic AI opponent and broad UI polish follow resurrection.
