@@ -165,7 +165,7 @@ def run(seed,port,fire,screenshots=None,dynamic=False,planning=False,admin=False
                         if stats['specialAbilities']:
                             assert all(name.lower() in abilities.inner_text().lower() for name in stats['specialAbilities'])
                     assert all('armyStats' not in enemy for enemy in view['enemies'])
-                for page,frame in zip(pages,frames):verify_army_stats(page,frame['view'])
+                for page,current in zip(pages,frames):verify_army_stats(page,current['view'])
                 verify();t0=time.monotonic()
                 if admin:
                     p0,p1=pages
