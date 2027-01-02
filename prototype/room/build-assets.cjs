@@ -13,7 +13,12 @@ const assets=[
 ];
 const data=Object.fromEntries(assets.map(name=>[name,fs.readFileSync(path.join(root,name)).toString('base64')]));
 const page=fs.readFileSync(path.join(__dirname,'rendered-page.html'),'utf8');
-const client=fs.readFileSync(path.join(root,'lib/astar.js'),'utf8')+'\nvar Graph=window.Graph,astar=window.astar;\n'+fs.readFileSync(path.join(root,'src/route_planner.js'),'utf8')+'\n'+fs.readFileSync(path.join(__dirname,'wire-frame.mjs'),'utf8').replace(/^export /gm,'')+'\n'+fs.readFileSync(path.join(__dirname,'rendered-client.js'),'utf8');
+// Emit static public movement definitions, never enemy-specific state.
+const UnitData=require(path.join(root,'src/components/unit_data.js'));
+const Factions=require(path.join(root,'data/factions.js'));
+const types=[...new Set(Object.values(Factions).flatMap(f=>(f.units||[]).map(u=>u.type)))].sort();
+const publicMovement=Object.fromEntries(types.map(type=>[type,new UnitData(type).stats.movement]));
+const client='const PUBLIC_MOVEMENT='+JSON.stringify(publicMovement)+';\n'+fs.readFileSync(path.join(root,'lib/astar.js'),'utf8')+'\nvar Graph=window.Graph,astar=window.astar;\n'+fs.readFileSync(path.join(root,'src/route_planner.js'),'utf8')+'\n'+fs.readFileSync(path.join(__dirname,'wire-frame.mjs'),'utf8').replace(/^export /gm,'')+'\n'+fs.readFileSync(path.join(__dirname,'rendered-client.js'),'utf8');
 fs.writeFileSync(path.join(__dirname,'visual-assets.mjs'),
   '// Generated from original artwork and the projection renderer. Do not edit.\n'+
   'export const renderedPage='+JSON.stringify(page)+';\n'+

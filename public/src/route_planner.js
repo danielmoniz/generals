@@ -144,17 +144,17 @@ var RoutePlanner = (function(Graph,astar) {
     }
     return result;
   }
-  function enemyEstimate(view,id){
+  function enemyEstimate(view,id,baseMovement){
     // The viewer's terrain knowledge and visible units ONLY. An enemy's
     // actual movement, retreat constraints, hidden allies and plans are not
     // available. Withhold estimates for engaged enemies rather than guess.
     var enemy=view?.enemies.find(e=>e.id===id),known=view?.planning;
-    if(!enemy||enemy.battle||!known||!Number.isFinite(enemy.baseMovement)||enemy.baseMovement<=0)return [];
+    if(!enemy||enemy.battle||!known||!Number.isFinite(baseMovement)||baseMovement<=0)return [];
     var opposing=view.own.map(u=>({at:u.at,battle:u.battle,visible:true}));
     var projection={size:known.size,weights:known.weights,fires:known.fires,
       friendly:view.enemies.map(e=>e.at),enemies:opposing,stops:opposing.map(e=>e.at).concat(known.fires)};
-    return reachableThisTurn(projection,{id:enemy.id,at:enemy.at,movement:enemy.baseMovement,
-      maxMovement:enemy.baseMovement,battle:false,retreatBlocks:[]});
+    return reachableThisTurn(projection,{id:enemy.id,at:enemy.at,movement:baseMovement,
+      maxMovement:baseMovement,battle:false,retreatBlocks:[]});
   }
   function preview(projection,unit,command){
     if(!projection||!unit||!command||unit.id!==command.unitId)return null;

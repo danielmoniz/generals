@@ -302,8 +302,8 @@ function render(){
       if(v.planning.weights[p.x][p.y]>0&&!knownFires.has(key))zone.add(key);
     }
   }
-  if(inspectedEnemy)for(const p of RoutePlanner.enemyEstimate(v,inspectedEnemy))enemyRange.add(p.x+','+p.y);
   const inspectedHostile=v.enemies.find(e=>e.id===inspectedEnemy);
+  if(inspectedHostile)for(const p of RoutePlanner.enemyEstimate(v,inspectedEnemy,PUBLIC_MOVEMENT[inspectedHostile.type]))enemyRange.add(p.x+','+p.y);
   $('range-note').textContent=inspectedHostile?(inspectedHostile.battle?'Enemy range estimate unavailable in battle.':'Estimated range of '+inspectedHostile.name+' · base movement, your known terrain; may differ from actual movement.') : '';
   const moves=new Map(actions.filter(a=>a.kind==='move').map(a=>[a.target.x+','+a.target.y,a]));
   const preview=displayedRoute(v,u);

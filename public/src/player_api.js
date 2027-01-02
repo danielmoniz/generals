@@ -49,9 +49,7 @@ var PlayerAPI = (function() {
   function seenUnit(u) {
     // Opponent observations deliberately omit private paths, supply, and plans.
     return {id:u.id,name:u.name,type:u.type,side:u.side,at:point(u),
-      quantity:u.quantity,active:u.getActive(),sprite:spriteOf(u),battle:!!u.battle,
-      // Public type definition, not an enemy's actual remaining movement.
-      baseMovement:new UnitData(u.type).stats.movement};
+      quantity:u.quantity,active:u.getActive(),sprite:spriteOf(u),battle:!!u.battle};
   }
   function legalActions(side,previous,freshGraph=false,known) {
     requireSide(side);

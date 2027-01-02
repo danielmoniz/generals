@@ -50,11 +50,11 @@ test('both live player projections expose exactly the same legal moves as known-
  }
 });
 test('enemy estimate is opt-in, uses public type and viewer-known state, and withholds battle estimate',()=>{
- const p=make(),enemy={id:'e',at:point(4,2),type:'Infantry',baseMovement:5,battle:false};
+ const p=make(),enemy={id:'e',at:point(4,2),type:'Infantry',battle:false};
  const view={planning:p,own:[unit],enemies:[enemy]};
- const first=RoutePlanner.enemyEstimate(view,'e');assert(first.length>0);
- assert.deepEqual(first,RoutePlanner.enemyEstimate({...view,enemies:[{...enemy,movement:0,plannedPath:[point(3,2)],supply:0}]},'e'));
- assert.deepEqual(RoutePlanner.enemyEstimate({...view,enemies:[]},'e'),[]);
- assert.deepEqual(RoutePlanner.enemyEstimate({...view,enemies:[{...enemy,battle:true}]},'e'),[]);
- assert.deepEqual(RoutePlanner.enemyEstimate({...view,planning:null},'e'),[]);
+ const first=RoutePlanner.enemyEstimate(view,'e',5);assert(first.length>0);
+ assert.deepEqual(first,RoutePlanner.enemyEstimate({...view,enemies:[{...enemy,movement:0,plannedPath:[point(3,2)],supply:0}]},'e',5));
+ assert.deepEqual(RoutePlanner.enemyEstimate({...view,enemies:[]},'e',5),[]);
+ assert.deepEqual(RoutePlanner.enemyEstimate({...view,enemies:[{...enemy,battle:true}]},'e',5),[]);
+ assert.deepEqual(RoutePlanner.enemyEstimate({...view,planning:null},'e',5),[]);
 });
