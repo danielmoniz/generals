@@ -16,7 +16,7 @@ const setupSecret=process.env.GENERALS_SETUP_SECRET||randomBytes(32).toString('h
 const setupExpiresAt=Number(process.env.GENERALS_SETUP_EXPIRES_AT_MS||Date.now()+8*60*60*1000);
 if(!/^[a-f0-9]{64}$/.test(setupSecret))throw new Error('GENERALS_SETUP_SECRET must be 64 lowercase hexadecimal characters');
 if(!Number.isSafeInteger(setupExpiresAt)||setupExpiresAt<=Date.now())throw Error('setup key expiry must be a future epoch-millisecond value');
-const policyKeys=['GENERALS_MAX_MAP_SIZE','GENERALS_MAX_EVENTS','GENERALS_MAX_FRAME_BYTES','GENERALS_MAX_SOCKETS_PER_ROLE','GENERALS_MAX_ROOMS','GENERALS_ROOM_TTL_MS','GENERALS_CAPABILITY_TTL_MS','GENERALS_PENDING_TTL_MS','GENERALS_CREATES_PER_MINUTE','GENERALS_ADMIN_PER_MINUTE','GENERALS_ACTIONS_PER_MINUTE','GENERALS_COMPACT_TURNS'];
+const policyKeys=['GENERALS_MAX_MAP_SIZE','GENERALS_MAX_EVENTS','GENERALS_MAX_FRAME_BYTES','GENERALS_MAX_SOCKETS_PER_ROLE','GENERALS_MAX_ROOMS','GENERALS_ROOM_TTL_MS','GENERALS_CAPABILITY_TTL_MS','GENERALS_PENDING_TTL_MS','GENERALS_CREATES_PER_MINUTE','GENERALS_ADMIN_PER_MINUTE','GENERALS_ACTIONS_PER_MINUTE','GENERALS_COMPACT_TURNS','GENERALS_WIRE_PACKING'];
 const configuredPolicy=Object.fromEntries(policyKeys.filter(k=>process.env[k]!==undefined).map(k=>[k,process.env[k]]));
 const persist=await mkdtemp(join(tmpdir(),'generals-browser-room-'));
 const mf=new Miniflare({

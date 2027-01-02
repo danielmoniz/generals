@@ -13,7 +13,7 @@ const assets=[
 ];
 const data=Object.fromEntries(assets.map(name=>[name,fs.readFileSync(path.join(root,name)).toString('base64')]));
 const page=fs.readFileSync(path.join(__dirname,'rendered-page.html'),'utf8');
-const client=fs.readFileSync(path.join(root,'lib/astar.js'),'utf8')+'\nvar Graph=window.Graph,astar=window.astar;\n'+fs.readFileSync(path.join(root,'src/route_planner.js'),'utf8')+'\n'+fs.readFileSync(path.join(__dirname,'rendered-client.js'),'utf8');
+const client=fs.readFileSync(path.join(root,'lib/astar.js'),'utf8')+'\nvar Graph=window.Graph,astar=window.astar;\n'+fs.readFileSync(path.join(root,'src/route_planner.js'),'utf8')+'\n'+fs.readFileSync(path.join(__dirname,'wire-frame.mjs'),'utf8').replace(/^export /gm,'')+'\n'+fs.readFileSync(path.join(__dirname,'rendered-client.js'),'utf8');
 fs.writeFileSync(path.join(__dirname,'visual-assets.mjs'),
   '// Generated from original artwork and the projection renderer. Do not edit.\n'+
   'export const renderedPage='+JSON.stringify(page)+';\n'+

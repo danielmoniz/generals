@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { createMatch, RULES_HASH } from '../headless/generated.mjs';
 import { ensureReplaySchema, replayOptions, loadPersistedRuntime, persistAccepted } from './replay-state.mjs';
+import { packWireFrame } from './wire-frame.mjs';
 import { playerPage } from './player-page.mjs';
 import { renderedPage, renderedClient, visualAssets } from './visual-assets.mjs';
 import {loadPolicy,clock,originAllowed,mapAllowed,utf8Length,tokenPattern} from './security-policy.mjs';
@@ -390,7 +391,8 @@ export class GeneralsRoom extends DurableObject {
     return {type:'state',seq,view:views.get(side)};
   }
   serializeFrame(frame){
-    const text=JSON.stringify(frame);
+    const view=frame.view,large=view?.size?.width*view?.size?.height===920;
+    const text=JSON.stringify(this.policy.wirePacking&&large?packWireFrame(frame):frame);
     if(utf8Length(text)>this.policy.frameLimit)throw Error('frame-limit');
     return text;
   }

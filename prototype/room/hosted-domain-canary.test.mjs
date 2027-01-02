@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {decodeWireFrame} from './wire-frame.mjs';
 import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
 import {mkdtemp,readdir,rm} from 'node:fs/promises';
@@ -29,6 +30,7 @@ test('hosted checkpoint configuration denies unsafe combinations',()=>{
   const smallPolicy=loadPolicy({...enabled,GENERALS_MAX_MAP_SIZE:'small'});
   assert.equal(mapAllowed({map_size:'small'},smallPolicy),true);assert.equal(mapAllowed({map_size:'medium'},smallPolicy),false);
   assert.throws(()=>loadPolicy({...base,GENERALS_MAX_MAP_SIZE:'medium'}),/policy-invalid/);
+  assert.equal(mapAllowed({map_size:'large'},loadPolicy({...enabled,GENERALS_MAX_MAP_SIZE:'large',GENERALS_WIRE_PACKING:'1'})),true);
   for(const size of ['miniature','tiny','small','medium','large'])assert.equal(mapAllowed({map_size:size},policy),['tiny','small','medium'].includes(size),size);
 });
 async function tree(dir){return (await Promise.all((await readdir(dir,{withFileTypes:true})).map(e=>e.isDirectory()?tree(join(dir,e.name)):[join(dir,e.name)]))).flat()}

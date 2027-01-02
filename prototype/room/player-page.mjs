@@ -1,5 +1,6 @@
 // Minimal diagnostic browser client for the authoritative protocol. No game
 // rules or hidden state are present in this client.
+import {decodeWireFrame} from './wire-frame.mjs';
 export const playerPage=String.raw`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Generals • Local room prototype</title>
@@ -33,6 +34,7 @@ button:enabled{cursor:pointer} button:disabled{opacity:.5} button:focus-visible{
 <aside><h2>Units</h2><div id="units"></div><h2>Available actions</h2><div id="actions"></div><button id="end-turn">End turn</button></aside>
 </main>
 <script>
+${decodeWireFrame.toString()}
 const $=id=>document.getElementById(id);
 let ws,frame,selected,pending=false;
 function el(tag,text,cls){const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e}
@@ -76,7 +78,7 @@ $('login').onsubmit=e=>{
   $('layout').hidden=true;$('error').textContent='';$('status').textContent='Connecting…';
   const url=new URL('/room/'+encodeURIComponent($('room').value),location.href);url.protocol=location.protocol==='https:'?'wss:':'ws:';
   const socket=new WebSocket(url,['generals.v1','token.'+$('token').value]);ws=socket;
-  socket.onmessage=e=>{if(ws!==socket)return;const msg=JSON.parse(e.data);pending=false;if(msg.type==='state'){frame=msg;$('error').textContent=''}else $('error').textContent=msg.error;render()};
+  socket.onmessage=e=>{if(ws!==socket)return;let msg;try{msg=decodeWireFrame(JSON.parse(e.data))}catch{$('error').textContent='Invalid state received';socket.close();return;}pending=false;if(msg.type==='state'){frame=msg;$('error').textContent=''}else $('error').textContent=msg.error;render()};
   socket.onerror=()=>{if(ws===socket)$('error').textContent='Connection failed. Check the room and token.'};
   socket.onclose=()=>{if(ws===socket){pending=true;render();$('status').textContent='Disconnected — connect again to resume';$('end-turn').disabled=true}};
 };

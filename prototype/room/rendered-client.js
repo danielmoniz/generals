@@ -316,7 +316,7 @@ function connect(){
   ws=socket;
   socket.onmessage=e=>{
     if(ws!==socket)return;
-    const msg=JSON.parse(e.data);
+    let msg;try{msg=decodeWireFrame(JSON.parse(e.data))}catch{clearPending();$('error').textContent='Invalid state received; reconnect.';socket.close();return;}
     const order=pendingOrder,matched=!!order&&(msg.requestId===order.requestId);
     if(msg.type==='state'){
       // Only a correlated receipt can unlock an in-flight command. A new

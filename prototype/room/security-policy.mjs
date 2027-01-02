@@ -20,7 +20,7 @@ export function hostedDomainCanary(env) {
     /^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/.test(env.GENERALS_ACCESS_ISSUER||'')&&
     /^[a-f0-9]{64}$/.test(env.GENERALS_ACCESS_AUD||'')&&
     /^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(owner)&&env.GENERALS_ACCESS_EMAILS===owner&&
-    env.GENERALS_MAX_ROOMS==='2'&&['tiny','small','medium'].includes(env.GENERALS_MAX_MAP_SIZE)&&
+    env.GENERALS_MAX_ROOMS==='2'&&(['tiny','small','medium'].includes(env.GENERALS_MAX_MAP_SIZE)||(env.GENERALS_MAX_MAP_SIZE==='large'&&env.GENERALS_WIRE_PACKING==='1'))&&
     env.GENERALS_MAX_EVENTS==='180'&&env.GENERALS_MAX_FRAME_BYTES==='262144'&&
     env.GENERALS_ROOM_TTL_MS==='3600000'&&env.GENERALS_CAPABILITY_TTL_MS==='3600000'&&
     !env.GENERALS_ROOMS&&tokenPattern.test(env.GENERALS_SETUP_SECRET||'')&&
@@ -45,9 +45,9 @@ export function loadPolicy(env) {
   const capabilityTtl=bounded(env,'GENERALS_CAPABILITY_TTL_MS',8*hour,hosted?minute:1,hosted?24*hour:7*24*hour,hosted);
   const mapSizes=['miniature','tiny','small','medium','large'];
   const mapMax=env.GENERALS_MAX_MAP_SIZE||(hosted?'tiny':'large');
-  if(!mapSizes.includes(mapMax)||(hosted&&mapSizes.indexOf(mapMax)>(domainCanary?3:1)))throw Error('policy-invalid');
+  if(!mapSizes.includes(mapMax)||(hosted&&mapSizes.indexOf(mapMax)>(domainCanary?(env.GENERALS_WIRE_PACKING==='1'?4:3):1)))throw Error('policy-invalid');
   return {
-    hosted,domainCanary,origin,mapSizes,mapMax,roomTtl,capabilityTtl,
+    hosted,domainCanary,wirePacking:env.GENERALS_WIRE_PACKING==='1',origin,mapSizes,mapMax,roomTtl,capabilityTtl,
     setupExpiry:env.GENERALS_SETUP_EXPIRES_AT_MS===undefined?null:Number(env.GENERALS_SETUP_EXPIRES_AT_MS),
     pendingTtl:bounded(env,'GENERALS_PENDING_TTL_MS',2*minute,hosted?30_000:1,5*minute,hosted),
     roomLimit:bounded(env,'GENERALS_MAX_ROOMS',hosted?6:16,1,hosted?12:64,hosted),
@@ -78,6 +78,6 @@ export function originAllowed(request,policy){
 }
 export function mapAllowed(options,policy){
   const size=options.map_size??'tiny';
-  return (!policy.domainCanary||['tiny','small','medium'].includes(size))&&policy.mapSizes.includes(size)&&policy.mapSizes.indexOf(size)<=policy.mapSizes.indexOf(policy.mapMax);
+  return (!policy.domainCanary||(size!=='miniature'&&(size!=='large'||policy.wirePacking)))&&policy.mapSizes.includes(size)&&policy.mapSizes.indexOf(size)<=policy.mapSizes.indexOf(policy.mapMax);
 }
 export function utf8Length(text){return new TextEncoder().encode(text).byteLength}

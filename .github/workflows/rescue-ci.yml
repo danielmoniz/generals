@@ -54,3 +54,4 @@ jobs:
           /tmp/generals-ci/bin/python tools/rendered-browser-probe.py --feedback
           /tmp/generals-ci/bin/python tools/ordered-action-wire-probe.py
           /tmp/generals-ci/bin/python tools/legacy-layer-probe.py
+          /tmp/generals-ci/bin/python tools/rendered-large-wire-probe.py
