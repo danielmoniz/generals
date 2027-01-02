@@ -18,7 +18,9 @@ export function hostedDomainCanary(env) {
   if(env.GENERALS_HOSTED!=='1'||env.GENERALS_HOSTED_DOMAIN_CANARY!=='1')return false;
   const owner=env.GENERALS_ACCESS_OWNER_EMAIL||'';
   const custom=env.GENERALS_HOSTED_CUSTOM_DOMAIN;
-  if(![undefined,'','0','1'].includes(custom))return false;
+  const persistent=env.GENERALS_HOSTED_PERSISTENT_SETUP;
+  if(![undefined,'','0','1'].includes(custom)||![undefined,'','0','1'].includes(persistent)||
+    (persistent==='1'&&custom!=='1'))return false;
   return env.GENERALS_DOMAIN_CHECKPOINTS==='1'&&env.GENERALS_COMPACT_TURNS!=='0'&&
     env.GENERALS_DOMAIN_CADENCE!=='1'&&
     env.GENERALS_ALLOWED_ORIGIN===(custom==='1'?privateCustomOrigin:originalCanaryOrigin)&&
@@ -29,7 +31,7 @@ export function hostedDomainCanary(env) {
     env.GENERALS_MAX_EVENTS==='180'&&env.GENERALS_MAX_FRAME_BYTES==='262144'&&
     env.GENERALS_ROOM_TTL_MS==='3600000'&&env.GENERALS_CAPABILITY_TTL_MS==='3600000'&&
     !env.GENERALS_ROOMS&&tokenPattern.test(env.GENERALS_SETUP_SECRET||'')&&
-    validEpoch(Number(env.GENERALS_SETUP_EXPIRES_AT_MS));
+    (persistent==='1'||validEpoch(Number(env.GENERALS_SETUP_EXPIRES_AT_MS)));
 }
 // The access layer checks the same narrow opt-in independently of the request
 // dispatcher, including exact owner identity, map and room/transport caps.
@@ -40,6 +42,10 @@ export function loadPolicy(env) {
   if(![undefined,'','0','1'].includes(env.GENERALS_HOSTED))throw Error('policy-invalid');
   const hosted=env.GENERALS_HOSTED==='1';
   const domainCanary=hostedDomainCanary(env);
+  const persistent=env.GENERALS_HOSTED_PERSISTENT_SETUP;
+  if(![undefined,'','0','1'].includes(persistent)||
+    (persistent==='1'&&!hostedCustomDomain(env)))throw Error('policy-invalid');
+  const persistentSetup=persistent==='1';
   if(hosted&&env.GENERALS_HOSTED_DOMAIN_CANARY==='1'&&!domainCanary)throw Error('policy-invalid');
   if((env.GENERALS_HOSTED_CUSTOM_DOMAIN==='1'||(hosted&&env.GENERALS_ALLOWED_ORIGIN===privateCustomOrigin))&&!hostedCustomDomain(env))
     throw Error('policy-invalid');
@@ -51,7 +57,7 @@ export function loadPolicy(env) {
       origin=u.origin;
     } catch {throw Error('policy-invalid')}
     if(!tokenPattern.test(env.GENERALS_SETUP_SECRET||'')||
-      !validEpoch(Number(env.GENERALS_SETUP_EXPIRES_AT_MS)))throw Error('policy-invalid');
+      (!persistentSetup&&!validEpoch(Number(env.GENERALS_SETUP_EXPIRES_AT_MS))))throw Error('policy-invalid');
   }
   const roomTtl=bounded(env,'GENERALS_ROOM_TTL_MS',24*hour,hosted?minute:1,hosted?24*hour:7*24*hour,hosted);
   const capabilityTtl=bounded(env,'GENERALS_CAPABILITY_TTL_MS',8*hour,hosted?minute:1,hosted?24*hour:7*24*hour,hosted);
@@ -60,7 +66,7 @@ export function loadPolicy(env) {
   if(!mapSizes.includes(mapMax)||(hosted&&mapSizes.indexOf(mapMax)>(domainCanary?(env.GENERALS_WIRE_PACKING==='1'?4:3):1)))throw Error('policy-invalid');
   return {
     hosted,domainCanary,wirePacking:env.GENERALS_WIRE_PACKING==='1',origin,mapSizes,mapMax,roomTtl,capabilityTtl,
-    setupExpiry:env.GENERALS_SETUP_EXPIRES_AT_MS===undefined?null:Number(env.GENERALS_SETUP_EXPIRES_AT_MS),
+    setupExpiry:persistentSetup||env.GENERALS_SETUP_EXPIRES_AT_MS===undefined?null:Number(env.GENERALS_SETUP_EXPIRES_AT_MS),
     pendingTtl:bounded(env,'GENERALS_PENDING_TTL_MS',2*minute,hosted?30_000:1,5*minute,hosted),
     roomLimit:bounded(env,'GENERALS_MAX_ROOMS',hosted?6:16,1,hosted?12:64,hosted),
     createRate:bounded(env,'GENERALS_CREATES_PER_MINUTE',hosted?6:24,1,hosted?12:120,hosted),

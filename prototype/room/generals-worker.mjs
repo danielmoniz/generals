@@ -123,7 +123,7 @@ async function createRoom(request,env,policy) {
   // imposes additional bounds to protect private-host resource budgets.
   if(!mapAllowed(options,policy)||(Object.hasOwn(options,'location')&&!['black_forest','test'].includes(options.location)))return reply({error:'invalid-options'},400);
   const now=clock(env), expiresAt=now+policy.roomTtl;
-  if(policy.domainCanary&&policy.setupExpiry>now+2*60*60*1000)return reply({error:'policy-invalid'},503);
+  if(policy.domainCanary&&policy.setupExpiry!==null&&policy.setupExpiry>now+2*60*60*1000)return reply({error:'policy-invalid'},503);
   const pendingUntil=Math.min(expiresAt,now+policy.pendingTtl);
   await cleanupRooms(env,now);
   const room=await reg.reserveRoom(policy.roomLimit,now,expiresAt,pendingUntil);

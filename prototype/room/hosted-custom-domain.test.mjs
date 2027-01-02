@@ -48,11 +48,27 @@ test('custom host is an exact owner-only opt-in with existing private caps',()=>
     assert.equal(hostedCustomDomain({...env,[key]:value}),false,key);
     assert.throws(()=>loadPolicy({...env,[key]:value}),/policy-invalid/,key);
   }
+  const persistent={...env,GENERALS_HOSTED_PERSISTENT_SETUP:'1',GENERALS_SETUP_EXPIRES_AT_MS:undefined};
+  assert.equal(hostedCustomDomain(persistent),true);
+  assert.equal(loadPolicy(persistent).setupExpiry,null);
+  assert.equal(loadPolicy({...persistent,GENERALS_SETUP_EXPIRES_AT_MS:'1'}).setupExpiry,null);
+  assert.equal(loadPolicy({...env,GENERALS_SETUP_EXPIRES_AT_MS:'1'}).setupExpiry,1);
+  assert.throws(()=>loadPolicy({...legacy,GENERALS_HOSTED_PERSISTENT_SETUP:'1'}),/policy-invalid/);
+  assert.throws(()=>loadPolicy({...env,GENERALS_HOSTED_PERSISTENT_SETUP:'yes'}),/policy-invalid/);
+  assert.throws(()=>loadPolicy({...persistent,GENERALS_HOSTED:'0'}),/policy-invalid/);
+  assert.throws(()=>loadPolicy({...persistent,GENERALS_SETUP_SECRET:undefined}),/policy-invalid/);
+  for(const [key,value] of [
+    ['GENERALS_ALLOWED_ORIGIN',canary],['GENERALS_HOSTED_CUSTOM_DOMAIN','0'],
+    ['GENERALS_ACCESS_EMAILS',email+',guest@example.invalid'],['GENERALS_ACCESS_OWNER_EMAIL','guest@example.invalid'],
+    ['GENERALS_MAX_ROOMS','3'],['GENERALS_ROOM_TTL_MS','3600001'],['GENERALS_CAPABILITY_TTL_MS','3600001']
+  ])assert.throws(()=>loadPolicy({...persistent,[key]:value}),/policy-invalid/,key);
   // No lower-map fallback bypasses the new host's explicit opt-in.
   assert.throws(()=>loadPolicy({...env,GENERALS_HOSTED_CUSTOM_DOMAIN:undefined,GENERALS_HOSTED_DOMAIN_CANARY:undefined,GENERALS_MAX_MAP_SIZE:'tiny'}),/policy-invalid/);
 });
 test('custom host signed Access, rendered assets, exact origin, Large role isolation and reconnect',{timeout:60000},async()=>{
-  const env=config(),keys=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
+  // An already expired old setup window must not limit a signed owner on
+  // the expressly opted-in custom domain. Access JWT expiration still does.
+  const env={...config(),GENERALS_HOSTED_PERSISTENT_SETUP:'1',GENERALS_SETUP_EXPIRES_AT_MS:'1'},keys=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
   const jwk={...await crypto.subtle.exportKey('jwk',keys.publicKey),kid:'test-key',alg:'RS256',use:'sig'};
   const enc=x=>Buffer.from(JSON.stringify(x)).toString('base64url');
   async function sign(claims={}){
@@ -60,6 +76,7 @@ test('custom host signed Access, rendered assets, exact origin, Large role isola
     return input+'.'+Buffer.from(await crypto.subtle.sign('RSASSA-PKCS1-v1_5',keys.privateKey,new TextEncoder().encode(input))).toString('base64url');
   }
   const good=await sign(),wrongAud=await sign({aud:[canaryAud]}),guest=await sign({email:'guest@example.invalid'});
+  const expired=await sign({exp:1});
   const auth={'Cf-Access-Jwt-Assertion':good};
   const mock=createFetchMock();mock.disableNetConnect();
   mock.get(issuer).intercept({path:'/cdn-cgi/access/certs',method:'GET'}).reply(200,JSON.stringify({keys:[jwk]}),{headers:{'Content-Type':'application/json'}}).persist();
@@ -88,7 +105,7 @@ test('custom host signed Access, rendered assets, exact origin, Large role isola
     const asset='/game-assets/'+Object.keys(visualAssets)[0];
     assert(Object.keys(visualAssets).length);
     for(const path of ['/','/health','/game','/game-client.js',asset,'/rooms','/room/r_deadbeef']){
-      for(const token of [undefined,'fake',wrongAud,guest]){
+      for(const token of [undefined,'fake',wrongAud,guest,expired]){
         const r=await mf.dispatchFetch(origin+path,{headers:token?{'Cf-Access-Jwt-Assertion':token}:{}});
         assert.equal(r.status,403,path);
         assert.equal(r.headers.get('cache-control'),'private, no-store');
@@ -111,7 +128,7 @@ test('custom host signed Access, rendered assets, exact origin, Large role isola
     const options=JSON.stringify({options:{map_size:'large',location:'test',factions:['mongols','romans'],fire:true,fog_of_war:true,city_based_supply:true}});
     const headers={...auth,Origin:origin,'Content-Type':'application/json'};
     for(const denied of [{...headers,Origin:canary},{...headers,'Cf-Access-Jwt-Assertion':wrongAud},
-      {...headers,'Cf-Access-Jwt-Assertion':guest},{...headers,Authorization:'Bearer '+env.GENERALS_SETUP_SECRET}]){
+      {...headers,'Cf-Access-Jwt-Assertion':guest},{...headers,'Cf-Access-Jwt-Assertion':expired},{...headers,Authorization:'Bearer '+env.GENERALS_SETUP_SECRET}]){
       assert.equal((await mf.dispatchFetch(origin+'/rooms',{method:'POST',headers:denied,body:options})).status,403);
     }
     const r=await mf.dispatchFetch(origin+'/rooms',{method:'POST',headers,body:options});
@@ -130,6 +147,12 @@ test('custom host signed Access, rendered assets, exact origin, Large role isola
     const next=await Promise.all([blue.receive(),white.receive()]);
     assert.equal(next[0].seq,1);assert.equal(next[1].seq,1);assert.equal(next[0].view.turn,1-side);
     const reopened=await connect(room,tokens[0]);assert.deepEqual(await reopened.receive(),next[0]);
+    // Access and role capabilities remain independent.
+    assert.notEqual((await mf.dispatchFetch(origin+'/room/'+room,{headers:{...blue.headers,'Sec-WebSocket-Protocol':'generals.v1, token.'+'0'.repeat(64)}})).status,101);
+    const second=await mf.dispatchFetch(origin+'/rooms',{method:'POST',headers,body:options});
+    assert.equal(second.status,201);
+    const capped=await mf.dispatchFetch(origin+'/rooms',{method:'POST',headers,body:options});
+    assert.equal(capped.status,429);assert.deepEqual(await capped.json(),{error:'room-limit'});
     console.log('Private custom host: signed owner-only Large room, both private views, turn and reconnect verified locally');
   } finally {
     for(const ws of sockets)try{ws.close()}catch{}
