@@ -9,8 +9,44 @@ const roads={
   spr_road_bottom_left:[5,0],spr_road_no_top:[0,1],spr_road_no_right:[1,1],
   spr_road_no_bottom:[2,1],spr_road_no_left:[3,1],spr_road_all:[0,2]
 };
-let ws=null,frame=null,selected=null,inspected=null,pending=false,connected=false,planningMode=false;
+let ws=null,frame=null,selected=null,inspected=null,inspectedEnemy=null,pending=false,connected=false,planningMode=false;
 let pendingRoute=null,boardKey=null,pendingOrder=null,pendingTimer=null,actionFeedback=null,orderCounter=0;
+// Deferred waypoints are local intentions, not transmitted commands. Only a
+// correlated successful receipt advances the FIFO with the latest sequence.
+let deferredRoute=[];
+const routeKinds=['move','planMove','queueMove'];
+function clearDeferred(){deferredRoute=[];}
+function unitActionPreview(view,command,unit){
+  if(command.kind!=='unitAction'||!unit||!view.actions.some(a=>a.kind==='unitAction'&&a.unitId===unit.id&&a.action===command.action))return null;
+  const {x,y}=unit.at,tile=view.terrain[x]?.[y];
+  if(!tile?.visible)return null;
+  const labels={start_fire:'Starting fire',pillage:'Pillaging farm',sack:'Sacking settlement',capture:'Capturing settlement'};
+  if(!labels[command.action])return null;
+  // Existing terrain actions deterministically ignite a flammable tile and
+  // ruin an unpillaged farm. Settlement amount/ownership is not predicted.
+  const sprite=command.action==='start_fire'?'fire':command.action==='pillage'&&tile.type==='Farm'?'pillage':null;
+  return {x,y,action:command.action,sprite,text:labels[command.action]+' — awaiting server'};
+}
+function displayedRoute(view,unit){
+  if(!unit||pendingOrder?.seq!==frame.seq||pendingOrder?.command.unitId!==unit.id)return null;
+  let preview=pendingOrder.preview;
+  for(const command of deferredRoute){
+    if(!preview)break;
+    try{preview=RoutePlanner.preview(view.planning,{...unit,...preview},command)}catch{preview=null;}
+  }
+  return preview;
+}
+function deferWaypoint(unit,target){
+  const order=pendingOrder;
+  if(!order||order.seq!==frame.seq||order.command.unitId!==unit.id||!routeKinds.includes(order.command.kind))return false;
+  const preview=displayedRoute(frame.view,unit);
+  if(!preview?.plannedPath?.length){$('error').textContent='Wait for the first route to be confirmed before appending.';return false;}
+  if(deferredRoute.length>=8){$('error').textContent='Wait for the queued waypoints to catch up.';return false;}
+  const command={kind:'queueMove',unitId:unit.id,target};
+  let next;try{next=RoutePlanner.preview(frame.view.planning,{...unit,...preview},command)}catch{}
+  if(!next){$('error').textContent='Cannot append that waypoint using known terrain.';return false;}
+  deferredRoute.push(command);$('error').textContent='';render();return true;
+}
 function clearPending(){clearTimeout(pendingTimer);pendingTimer=null;pendingOrder=null;pendingRoute=null;pending=false;}
 const messages={
   'unauthorized':'The room or credential is invalid or expired.',
@@ -68,23 +104,29 @@ function send(command){
   // If the known snapshot cannot produce a preview, fall back to normal
   // authoritative confirmation rather than invent a path or block the order.
   try{preview=RoutePlanner.preview(frame.view.planning,unit,command)}catch{}
-  pendingOrder={seq:frame.seq,requestId,command,before:frame.view,preview};actionFeedback=null;$('error').textContent='';
-  pendingRoute=['move','planMove','queueMove'].includes(command.kind)?command.target:null;
-  try{ws.send(JSON.stringify({seq:frame.seq,command,requestId}));}catch{clearPending();$('error').textContent='Connection lost. Reconnect to check the latest state.';render();return}
+  pendingOrder={seq:frame.seq,requestId,command,before:frame.view,preview,effect:unitActionPreview(frame.view,command,unit)};actionFeedback=null;$('error').textContent='';
+  pendingRoute=routeKinds.includes(command.kind)?command.target:null;
+  try{ws.send(JSON.stringify({seq:frame.seq,command,requestId}));}catch{clearPending();clearDeferred();$('error').textContent='Connection lost. Reconnect to check the latest state.';render();return}
   pendingTimer=setTimeout(()=>{if(pending)$('error').textContent='Still waiting for the server. Disconnect and rejoin to check whether the order was accepted; do not resend automatically.';},12000);
   render();
 }
-function selectUnit(id){selected=id;planningMode=false;render()}
+function selectUnit(id){selected=id;inspectedEnemy=null;planningMode=false;render()}
 function target(x,y,queue=false){
+  if(!connected||!frame||frame.view.winner!==null||frame.view.turn!==frame.view.side)return;
+  const unit=ownSelected(),view=frame.view,tile=view.terrain[x]?.[y];
+  if(!unit||!tile||tile.passable===false)return;
+  // Shift+right-click during an in-flight route edit must remain responsive,
+  // without sending a second command with the old authoritative sequence.
+  if(pending){if(queue&&!deferWaypoint(unit,{x,y})&&!$('error').textContent)$('error').textContent='Finish the pending order before appending a different route.';return;}
   if(!canAct())return;
-  const unit=ownSelected(),view=frame.view,tile=view.terrain[x][y];
-  if(!unit||tile.passable===false)return;
   if(unit.at.x===x&&unit.at.y===y&&!queue){
     const clear=view.actions.find(a=>a.kind==='clearMove'&&a.unitId===unit.id);
     if(clear)send(clear);
     return;
   }
   if(queue&&unit.canQueue){send({kind:'queueMove',unitId:unit.id,target:{x,y}});return}
+  if(queue&&unit.plannedPath?.length){$('error').textContent='This route cannot be extended right now.';return;}
+  // As before, Shift on an army without an existing route starts one.
   const move=view.actions.find(a=>a.kind==='move'&&a.unitId===unit.id&&a.target.x===x&&a.target.y===y);
   if(move){send(move);return}
   if(unit.canPlan){send({kind:'planMove',unitId:unit.id,target:{x,y}})}
@@ -152,14 +194,34 @@ function drawTile(v,x,y,overlays){
     [...own,...enemy].some(u=>u.battle)?'Battle in progress':null,
     ...($('overlay-retreat').checked?(overlays.blocks.get(key)||[]).map(d=>'Retreat blocked ('+d+')'):[])].filter(Boolean).join(' · ');
   b.dataset.baseTitle=title;
-  b.onclick=()=>{inspected={x,y};if(!planningMode&&own.length){const i=own.findIndex(u=>u.id===selected);selected=own[(i+1)%own.length].id}render()};
-  b.oncontextmenu=e=>{e.preventDefault();target(x,y,e.shiftKey)};
+  b.onclick=()=>{inspected={x,y};inspectedEnemy=!planningMode&&!own.length?enemy[0]?.id||null:null;if(!planningMode&&own.length){const i=own.findIndex(u=>u.id===selected);selected=own[(i+1)%own.length].id}render()};
+  // Use physical button input: Firefox skips contextmenu on Shift-right-click.
+  // The native event, where supplied, is canceled without dispatching twice.
+  b.onpointerdown=e=>{if(e.button===2){e.preventDefault();target(x,y,e.shiftKey)}};
+  b.oncontextmenu=e=>e.preventDefault();
   return b;
 }
-function decorateTile(b,moves,path,turns,selectedAt,optimistic){
+function decorateTile(b,moves,path,turns,selectedAt,optimistic,zone,enemyRange){
   const x=Number(b.dataset.x),y=Number(b.dataset.y),key=x+','+y;
   const hasMove=moves.has(key),planned=path.has(key),turn=turns.get(key),now=planned&&turn===1;
-  const target=pendingOrder?.command.unitId===selected&&pendingRoute?.x===x&&pendingRoute?.y===y;
+  const queuedTarget=deferredRoute.at(-1)?.target||pendingRoute;
+  const target=pendingOrder?.command.unitId===selected&&queuedTarget?.x===x&&queuedTarget?.y===y;
+  const effect=pendingOrder?.seq===frame.seq&&pendingOrder.effect?.x===x&&pendingOrder.effect?.y===y?pendingOrder.effect:null;
+  let effectMarker=b.querySelector('.pending-effect');
+  if(effectMarker?.dataset.action!==effect?.action){effectMarker?.remove();effectMarker=null;}
+  if(effect&&!effectMarker){
+    effectMarker=el('span',undefined,'pending-effect');
+    effectMarker.dataset.action=effect.action;effectMarker.setAttribute('aria-hidden','true');
+    if(effect.sprite==='fire')art(effectMarker,'assets/fire.png',1,1,0,0,2);
+    if(effect.sprite==='pillage')art(effectMarker,'assets/farm.png',2,1,1,0,1);
+    effectMarker.append(el('span','…','pending-effect-badge'));b.append(effectMarker);
+  }
+  const stop=zone.has(key),estimate=enemyRange.has(key);
+  let zoneMarker=b.querySelector('.zone-marker');
+  if(stop||estimate){
+    if(!zoneMarker){zoneMarker=el('span',undefined,'zone-marker');zoneMarker.setAttribute('aria-hidden','true');b.append(zoneMarker)}
+    zoneMarker.classList.toggle('enemy-stop-zone',stop);zoneMarker.classList.toggle('enemy-range-estimate',estimate);
+  }else if(zoneMarker)zoneMarker.remove();
   b.classList.toggle('legal',hasMove);
   b.classList.toggle('planned',planned);
   b.classList.toggle('optimistic-route',planned&&optimistic);
@@ -172,9 +234,9 @@ function decorateTile(b,moves,path,turns,selectedAt,optimistic){
   // Inspection and selection are local, even while a server command is pending.
   // Sending commands is still guarded by canAct()/send().
   b.disabled=false;
-  const title=b.dataset.baseTitle+(hasMove?' · legal move':'')+
+  const title=b.dataset.baseTitle+(hasMove?' · reachable this turn':'')+(stop?' · enemy influence: stop here unless directly attacking':'')+(estimate?' · estimated enemy range from known terrain':'')+
     (now?' · planned this turn':planned?(turn?' · planned for turn '+turn:' · planned for later'):'')+
-    (planned&&optimistic?' · local preview awaiting server':'')+(target?' · awaiting server':'');
+    (planned&&optimistic?' · local preview awaiting server':'')+(target?' · awaiting server':'')+(effect?' · '+effect.text:'');
   b.title=title;b.setAttribute('aria-label',title);
 }
 function updateWill(v){
@@ -185,6 +247,33 @@ function updateWill(v){
     bar.style.width=Math.max(0,Math.min(100,score))+'%';track.append(bar);track.title=(i===0?'Blue':'White')+' will to fight: '+Math.round(score);group.append(label,track);
   });
   $('will').append(group);
+}
+// Fit is a presentation preference only. Reserve the full desktop sidebar
+// and common controls, never shrink past a usable tile size on narrow screens.
+// Explicit zoom presets remain fixed; the map viewport then scrolls naturally.
+function updateMapZoom(){
+  if(!frame)return;
+  const {width,height}=frame.view.size,zoom=$('zoom'),layout=$('layout');
+  const mobile=window.matchMedia('(max-width:760px)').matches;
+  const availableWidth=layout.clientWidth-(mobile?0:322)-12;
+  const availableHeight=Math.max(300,window.innerHeight-180)-12;
+  const fit=Math.floor(Math.min(40,availableWidth/width,availableHeight/height));
+  const tile=zoom.value==='fit'?Math.max(mobile?32:24,fit):Number(zoom.value);
+  document.documentElement.style.setProperty('--tile',tile+'px');
+  layout.style.setProperty('--board-width',(width*tile+10)+'px');
+}
+const windDetails={
+  '0,-1':['↑','North'],'1,-1':['↗','Northeast'],'1,0':['→','East'],
+  '1,1':['↘','Southeast'],'0,1':['↓','South'],'-1,1':['↙','Southwest'],
+  '-1,0':['←','West'],'-1,-1':['↖','Northwest'],'0,0':['○','Calm']
+};
+function updateWeather(v){
+  const wind=v.weather.wind||[0,0], [symbol,direction]=windDetails[wind.join(',')]||['—','Unknown'];
+  const precipitation=v.weather.rain?'Rain':'Dry', indicator=el('span',undefined,'wind-indicator');
+  const glyph=el('span',symbol,'wind-glyph');glyph.setAttribute('aria-hidden','true');
+  indicator.append(el('span','Wind','wind-name'),glyph,el('span',direction,'wind-name'));
+  indicator.title='Wind: '+direction;
+  $('weather').replaceChildren(el('span',precipitation),indicator);
 }
 function render(){
   if(!frame)return;
@@ -197,23 +286,35 @@ function render(){
   $('terminal-result').hidden=win===null;
   $('terminal-result').textContent=win===null?'':outcome+' • Final will to fight: '+colors[0]+' '+Math.round(v.will[0])+'%, '+colors[1]+' '+Math.round(v.will[1])+'%. Leave this match to start or join another.';
   $('disconnect').textContent=win===null?'Disconnect':'Leave match';
-  $('action-result').textContent=actionFeedback&&actionFeedback.unitId===selected?actionFeedback.text:'';
+  $('action-result').textContent=pendingOrder?.effect&&pendingOrder.command.unitId===selected?pendingOrder.effect.text:actionFeedback&&actionFeedback.unitId===selected?actionFeedback.text:'';
   $('status').dataset.seq=String(frame.seq);$('status').dataset.side=String(v.side);$('status').dataset.turn=String(v.turn);$('status').dataset.winner=String(win);
-  const wind=v.weather.wind||[0,0],windNames={'0,-1':'↑','1,-1':'↗','1,0':'→','1,1':'↘','0,1':'↓','-1,1':'↙','-1,0':'←','-1,-1':'↖','0,0':'calm'};
-  $('weather').textContent=(v.weather.rain?'Rain':'Dry')+' · Wind '+(windNames[wind.join(',')]||'—');updateWill(v);
+  updateWeather(v);updateWill(v);
   const u=ownSelected(),actions=v.actions.filter(a=>a.unitId===selected);
   if(!connected||v.turn!==v.side||win!==null||!u)planningMode=false;
   const planner=$('plan-mode');planner.disabled=!canAct()||!u?.canPlan;planner.setAttribute('aria-pressed',String(planningMode));planner.textContent=planningMode?'Choosing destination — cancel':'Choose destination';
+  if(!v.enemies.some(e=>e.id===inspectedEnemy))inspectedEnemy=null;
+  const zone=new Set(),enemyRange=new Set();
+  if(v.planning&&u&&$('overlay-influence').checked){
+    const context=RoutePlanner.influenceContext(v.planning.stops,v.planning.enemies,v.planning.friendly,u.at,v.size);
+    const knownFires=new Set(v.planning.fires.map(p=>p.x+','+p.y));
+    for(const ring of context.rings)for(const p of ring.points){
+      const key=p.x+','+p.y;
+      if(v.planning.weights[p.x][p.y]>0&&!knownFires.has(key))zone.add(key);
+    }
+  }
+  if(inspectedEnemy)for(const p of RoutePlanner.enemyEstimate(v,inspectedEnemy))enemyRange.add(p.x+','+p.y);
+  const inspectedHostile=v.enemies.find(e=>e.id===inspectedEnemy);
+  $('range-note').textContent=inspectedHostile?(inspectedHostile.battle?'Enemy range estimate unavailable in battle.':'Estimated range of '+inspectedHostile.name+' · base movement, your known terrain; may differ from actual movement.') : '';
   const moves=new Map(actions.filter(a=>a.kind==='move').map(a=>[a.target.x+','+a.target.y,a]));
-  const preview=pendingOrder?.seq===frame.seq&&pendingOrder.command.unitId===selected?pendingOrder.preview:null;
+  const preview=displayedRoute(v,u);
   const displayed=preview||u;
   const path=new Set((displayed?.plannedPath||[]).map(p=>p.x+','+p.y));
   const turns=new Map();
   for(const p of displayed?.plannedTurns||[]){const key=p.x+','+p.y;if(!turns.has(key))turns.set(key,p.turn);}
   // Older frames can still render first-turn vs future without speculation.
   for(const p of displayed?.plannedThisTurn||[])turns.set(p.x+','+p.y,1);
-  const board=$('board');board.style.setProperty('--cols',v.size.width);
-  $('layout').style.setProperty('--board-width',(v.size.width*Number($('zoom').value)+10)+'px');
+  const board=$('board'),firstBoard=!boardKey;board.style.setProperty('--cols',v.size.width);
+  updateMapZoom();
   const projected=v.overlays||{},byPoint=items=>{
     const result=new Map();for(const item of items||[]){const key=item.at.x+','+item.at.y;
       if(!result.has(key))result.set(key,[]);result.get(key).push(item.direction)}
@@ -236,7 +337,13 @@ function render(){
     for(let y=0;y<v.size.height;y++)for(let x=0;x<v.size.width;x++)fragment.append(drawTile(v,x,y,overlays));
     board.replaceChildren(fragment);boardKey=key;
   }
-  for(const tile of board.children)decorateTile(tile,moves,path,turns,u?.at,!!preview);
+  for(const tile of board.children)decorateTile(tile,moves,path,turns,u?.at,!!preview,zone,enemyRange);
+  // On a scrollable first view (especially a phone joining the White side),
+  // show the starting army rather than leaving the camera on the far edge.
+  if(firstBoard&&u){
+    const wrap=$('board-wrap'),tile=board.children[u.at.y*v.size.width+u.at.x];
+    if(tile){const t=tile.getBoundingClientRect(),r=wrap.getBoundingClientRect();wrap.scrollBy(t.left+t.width/2-r.left-wrap.clientWidth/2,t.top+t.height/2-r.top-wrap.clientHeight/2);}
+  }
   $('unit-title').textContent=colors[v.side]+' army · '+(v.factions?.[v.side]?.replace(/^./,c=>c.toUpperCase())||'');
   $('units').replaceChildren();
   for(const [i,unit] of v.own.entries()){
@@ -265,11 +372,11 @@ function render(){
       if(known.fire||known.ruined||known.pillaged||known.sacked)$('tile-info').append(el('div',[known.fire?'Fire':null,known.sacked?'Fully sacked':known.ruined?'Ruined':null,known.pillaged?'Pillaged':null].filter(Boolean).join(' · ')));
       if(tile.visible&&['City','Town'].includes(tile.type)&&Number.isFinite(tile.supply))$('tile-info').append(el('div','Settlement supply stores: '+Math.round(tile.supply).toLocaleString()));
       for(const army of [...v.own,...v.enemies].filter(e=>e.at.x===x&&e.at.y===y))$('tile-info').append(el('div',(army.name||army.type)+' · '+army.type+' · '+(army.active??army.quantity)+'/'+army.quantity+' active · '+(army.side===v.side?'Own':'Enemy')+(army.battle?' · In battle':'')));
-      if(canAct()&&u&&tile.passable!==false){
+      if((canAct()||pendingOrder&&pendingOrder.command.unitId===u?.id&&routeKinds.includes(pendingOrder.command.kind))&&u&&tile.passable!==false){
         const move=moves.has(x+','+y),here=u.at.x===x&&u.at.y===y,clear=actions.some(a=>a.kind==='clearMove');
-        if((move||u.canPlan)&&!here){const b=el('button',move?'Move here':'Plan route');b.id='move-here';b.onclick=()=>target(x,y);$('tile-actions').append(b)}
-        if(u.canQueue&&!here){const b=el('button','Queue here');b.id='queue-here';b.onclick=()=>target(x,y,true);$('tile-actions').append(b)}
-        if(here&&clear){const b=el('button','Clear route');b.id='clear-here';b.onclick=()=>target(x,y);$('tile-actions').append(b)}
+        if(canAct()&&(move||u.canPlan)&&!here){const b=el('button',move?'Move here':'Plan route');b.id='move-here';b.onclick=()=>target(x,y);$('tile-actions').append(b)}
+        if((u.canQueue||preview?.plannedPath?.length)&&!here){const b=el('button','Queue here');b.id='queue-here';b.onclick=()=>target(x,y,true);$('tile-actions').append(b)}
+        if(canAct()&&here&&clear){const b=el('button','Clear route');b.id='clear-here';b.onclick=()=>target(x,y);$('tile-actions').append(b)}
       }
     }
   }else $('tile-info').append(el('span','Select a tile to inspect terrain and visible armies.'));
@@ -291,22 +398,26 @@ function render(){
       $('recent-battles').append(report);
     }
   }
-  $('turn-hint').textContent=win!==null?'Game complete. No further orders can be given.':pendingRoute?'Waiting for server to confirm route…':pending?'Waiting for an authoritative response.':v.turn===v.side?'Order your units and end the turn.':'Waiting for the other player. Live opponent positions are hidden.';
+  $('turn-hint').textContent=win!==null?'Game complete. No further orders can be given.':pendingRoute?'Waiting for server to confirm route'+(deferredRoute.length?' · '+deferredRoute.length+' queued waypoint'+(deferredRoute.length===1?'':'s'):'')+'…':pending?'Waiting for an authoritative response.':v.turn===v.side?'Order your units and end the turn.':'Waiting for the other player. Live opponent positions are hidden.';
 }
 // Report observed changes from the authoritative next frame, not an optimistic
 // simulation. Only the player's own unit and currently visible settlement are used.
 function reportOrder(order,next){
-  if(!order||next.seq!==order.seq+1||order.command.kind!=='unitAction'||order.command.action!=='sack')return '';
+  if(!order||next.seq!==order.seq+1||order.command.kind!=='unitAction')return '';
   const before=order.before,prior=before.own.find(u=>u.id===order.command.unitId),after=next.view.own.find(u=>u.id===order.command.unitId);
   if(!prior)return '';
   const {x,y}=prior.at,oldTile=before.terrain[x]?.[y],newTile=next.view.terrain[x]?.[y];
-  if(!oldTile?.visible||!newTile?.visible||!Number.isFinite(oldTile.supply)||!Number.isFinite(newTile.supply))return '';
+  if(!oldTile?.visible||!newTile?.visible)return '';
+  if(order.command.action==='start_fire')return newTile.fire?'Fire started.':'Fire order accepted.';
+  if(order.command.action==='pillage')return newTile.pillaged?'Farm pillaged.':'Pillage order accepted.';
+  if(order.command.action==='capture')return newTile.owner===before.side?'Settlement captured.':'Capture order accepted.';
+  if(order.command.action!=='sack'||!Number.isFinite(oldTile.supply)||!Number.isFinite(newTile.supply))return '';
   const fmt=n=>Math.round(n).toLocaleString();
   return 'Sack: '+fmt(oldTile.supply)+' → '+fmt(newTile.supply)+' settlement supplies. '+(newTile.sacked?'Fully sacked; settlement ruined.':'Stores remain; settlement not yet fully sacked.')+(after?' Your army supply: '+fmt(prior.supply)+' → '+fmt(after.supply)+'.':'');
 }
 function connect(){
   if(ws&&ws.readyState<2)ws.close();
-  clearPending();actionFeedback=null;frame=null;selected=null;inspected=null;connected=false;planningMode=false;boardKey=null;
+  clearPending();clearDeferred();actionFeedback=null;frame=null;selected=null;inspected=null;inspectedEnemy=null;connected=false;planningMode=false;boardKey=null;
   $('error').textContent='';$('game').hidden=true;$('connect').disabled=true;
   const room=$('room').value.trim(),token=$('token').value.trim();
   if(!/^[a-zA-Z0-9_-]{1,64}$/.test(room)||!token){$('error').textContent='Enter a valid room and private token.';$('connect').disabled=false;return}
@@ -316,7 +427,7 @@ function connect(){
   ws=socket;
   socket.onmessage=e=>{
     if(ws!==socket)return;
-    let msg;try{msg=decodeWireFrame(JSON.parse(e.data))}catch{clearPending();$('error').textContent='Invalid state received; reconnect.';socket.close();return;}
+    let msg;try{msg=decodeWireFrame(JSON.parse(e.data))}catch{clearPending();clearDeferred();$('error').textContent='Invalid state received; reconnect.';socket.close();return;}
     const order=pendingOrder,matched=!!order&&(msg.requestId===order.requestId);
     if(msg.type==='state'){
       // Only a correlated receipt can unlock an in-flight command. A new
@@ -325,7 +436,7 @@ function connect(){
       const {requestId,...state}=msg;
       const newer=!frame||state.seq>frame.seq;
       if(newer){
-        if(order&&!matched&&state.seq>order.seq){order.preview=null;pendingRoute=null;}
+        if(order&&!matched&&state.seq>order.seq){order.preview=null;order.effect=null;pendingRoute=null;clearDeferred();}
         frame=state;connected=true;$('setup-grid').hidden=true;$('error').textContent='';
         if(!$('admin-room').value)$('admin-room').value=room;
         actionFeedback=null;
@@ -334,13 +445,23 @@ function connect(){
         const feedback=reportOrder(order,state);
         clearPending();
         if(feedback)actionFeedback={unitId:order.command.unitId,text:feedback};
+        // A competing tab may have supplied newer state before this receipt;
+        // never replay queued intents against a different authoritative revision.
+        if(deferredRoute.length){
+          const next=deferredRoute.shift(),unit=frame.view.own.find(u=>u.id===next.unitId);
+          if(frame.seq===state.seq&&state.seq===order.seq+1&&canAct()&&unit?.canQueue){
+            let legal;try{legal=RoutePlanner.preview(frame.view.planning,unit,next)}catch{}
+            if(legal){send(next);return;}
+          }
+          clearDeferred();$('error').textContent='Queued waypoints cancelled because the confirmed route changed.';
+        }
       }
       if(!newer&&!matched)return;
     }else{
       // Legacy uncorrelated protocol errors (e.g. rate limit) are safe with a
       // single in-flight request. Never clear a newer request for an older ID.
       if(msg.requestId!==undefined&&!matched)return;
-      if(order)clearPending();
+      if(order){clearPending();clearDeferred();}
       $('error').textContent=messageFor(msg.error);
       if(['credential-expired-or-revoked','room-expired-or-deleted','room-deleted'].includes(msg.error)){
         connected=false;socket.close();$('setup-grid').hidden=false;$('connect').disabled=false;
@@ -349,7 +470,7 @@ function connect(){
     render();
   };
   socket.onerror=()=>{if(ws===socket){$('error').textContent='Unable to connect. Check the room and player token.';$('connect').disabled=false}};
-  socket.onclose=e=>{if(ws===socket){connected=false;clearPending();$('setup-grid').hidden=false;$('connect').disabled=false;if(e.reason)$('error').textContent=messageFor(e.reason);render()}};
+  socket.onclose=e=>{if(ws===socket){connected=false;clearPending();clearDeferred();$('setup-grid').hidden=false;$('connect').disabled=false;if(e.reason)$('error').textContent=messageFor(e.reason);render()}};
 }
 $('board').addEventListener('contextmenu',e=>e.preventDefault());
 $('join-form').onsubmit=e=>{e.preventDefault();connect()};
@@ -357,9 +478,9 @@ $('disconnect').onclick=()=>{if(ws)ws.close()};
 $('end-turn').onclick=()=>send({kind:'endTurn'});
 $('plan-mode').onclick=()=>{planningMode=!planningMode;render()};
 $('surrender').onclick=()=>{if(confirm('Surrender this match?'))send({kind:'surrender'})};
-$('zoom').onchange=()=>{document.documentElement.style.setProperty('--tile',$('zoom').value+'px');render()};
+$('zoom').onchange=updateMapZoom;
+window.addEventListener('resize',updateMapZoom);
 for(const input of document.querySelectorAll('#overlay-controls input'))input.onchange=render;
-document.documentElement.style.setProperty('--tile',$('zoom').value+'px');
 function clearInvite(){
   $('invite-token').textContent='';$('own-invite-token').textContent='';$('own-invite').hidden=true;
   $('copy-status').textContent='';$('invite-box').hidden=true;

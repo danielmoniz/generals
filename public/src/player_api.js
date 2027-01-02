@@ -49,7 +49,9 @@ var PlayerAPI = (function() {
   function seenUnit(u) {
     // Opponent observations deliberately omit private paths, supply, and plans.
     return {id:u.id,name:u.name,type:u.type,side:u.side,at:point(u),
-      quantity:u.quantity,active:u.getActive(),sprite:spriteOf(u),battle:!!u.battle};
+      quantity:u.quantity,active:u.getActive(),sprite:spriteOf(u),battle:!!u.battle,
+      // Public type definition, not an enemy's actual remaining movement.
+      baseMovement:new UnitData(u.type).stats.movement};
   }
   function legalActions(side,previous,freshGraph=false,known) {
     requireSide(side);
@@ -78,20 +80,10 @@ var PlayerAPI = (function() {
         for (var action of u.getActionChoices()) {
           if (action !== 'siege') actions.push({kind:'unitAction',unitId:u.id,action:action});
         }
-        u.updatePossibleMoves();
-        // Search resets scratch scores for each candidate. Known terrain,
-        // fires and stop points do not change during this enumeration.
-        // Keep retreat validation on its original independent graph.
-        var context=freshGraph||u.battle?null:u.makePlanningContext(known);
-        for (var p of u.possible_moves || []) {
-          var at=point(p), here=point(u);
-          if (at.x!==here.x || at.y!==here.y) {
-            // The legacy reachability overlay is approximate: stress play
-            // found advertised destinations rejected by both retreat and
-            // ordinary path planning. Expose only actual executable orders.
-            if (!u.planMovePath(at,false,context)) continue;
-            actions.push({kind:'move',unitId:u.id,target:at});
-          }
+        // Same known-state, one-turn reachability as the actual route planner.
+        // No approximate legacy overlay or hidden-state enumeration.
+        for (var at of RoutePlanner.reachableThisTurn(known,u.getPlanningUnit())) {
+          actions.push({kind:'move',unitId:u.id,target:at});
         }
       }
       if (u.move_target_path_list && u.move_target_path_list.length) {
@@ -264,13 +256,10 @@ var PlayerAPI = (function() {
             matchingAction({kind:'clearMove',unitId:unit.id},command)) {
           candidate=command;
         } else if (command.kind==='move') {
-          unit.updatePossibleMoves();
-          var here=point(unit);
-          for (var p of unit.possible_moves||[]) {
-            var at=point(p),move={kind:'move',unitId:unit.id,target:at};
-            if ((at.x!==here.x||at.y!==here.y)&&matchingAction(move,command)) {
-              candidate=move;break;
-            }
+          var known=Units.knownMovementProjection(side);
+          for (var at of RoutePlanner.reachableThisTurn(known,unit.getPlanningUnit())) {
+            var move={kind:'move',unitId:unit.id,target:at};
+            if (matchingAction(move,command)){candidate=move;break;}
           }
         }
       }

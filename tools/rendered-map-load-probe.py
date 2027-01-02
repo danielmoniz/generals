@@ -16,7 +16,7 @@ def run(port, output):
                 options={'headless':True,'args':['--no-sandbox','--no-zygote','--single-process','--disable-gpu']}
                 if os.getenv('CHROMIUM_PATH'):options['executable_path']=os.environ['CHROMIUM_PATH']
                 browsers=[p.chromium.launch(**options) for _ in range(2)]
-                desktop=browsers[0].new_page(viewport={'width':1300,'height':850})
+                desktop=browsers[0].new_page(viewport={'width':1594,'height':970})
                 mobile=browsers[1].new_page(viewport={'width':390,'height':844},has_touch=True,is_mobile=True)
                 errors=[];assets=set();pages=[desktop,mobile]
                 for page in pages:
@@ -46,9 +46,9 @@ def run(port, output):
                     }""")
                 setups=[layout(page) for page in pages]
                 assert all(x['tiles']==33*19 for x in setups),setups
-                # Both viewports can scroll the actual map, without requiring a
-                # horizontal scroll of the whole page that hides action controls.
-                assert all(x['scrollWidth']>x['clientWidth'] for x in setups),setups
+                # Fit shows the entire desktop map; mobile keeps readable tiles
+                # in its independently scrollable viewport.
+                assert setups[0]['scrollWidth']<=setups[0]['clientWidth']+1 and setups[1]['scrollWidth']>setups[1]['clientWidth'],setups
                 assert all(x['bodyWidth']<=x['viewport']+1 for x in setups),setups
                 for side,page in enumerate(pages):
                     assert frame(page)['view']['factions']==['aztecs','romans']
@@ -102,9 +102,10 @@ def run(port, output):
                 # Zoom changes board size, not the underlying game or its seq.
                 desktop.locator('#zoom').select_option('48')
                 assert layout(desktop)['boardWidth']>=33*48
+                assert layout(desktop)['scrollWidth']>layout(desktop)['clientWidth']
                 assert frame(desktop)['seq']==seq
                 # Screenshots contain only game panel, no invitation/auth fields.
-                desktop.locator('#zoom').select_option('32')
+                desktop.locator('#zoom').select_option('fit')
                 desktop.locator('#game').screenshot(path=output/'desktop-medium.png')
                 mobile.locator('#game').screenshot(path=output/'mobile-medium.png')
                 assert not errors,errors

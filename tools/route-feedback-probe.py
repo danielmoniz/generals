@@ -9,7 +9,7 @@ INSTRUMENT="""(() => {
   const send=WebSocket.prototype.send;
   window.routeDelay=0;window.staleNext=false;window.routeSends=0;
   window.routeTiming={};window.routeClickStart=undefined;
-  document.addEventListener('contextmenu',()=>{window.routeClickStart=performance.now()},true);
+  document.addEventListener('pointerdown',e=>{if(e.button===2)window.routeClickStart=performance.now()},true);
   new MutationObserver(()=>{
     if(window.routeTiming.start!==undefined&&window.routeTiming.marker===undefined&&document.querySelector('.pending-target'))window.routeTiming.marker=performance.now();
     if(window.routeTiming.start!==undefined&&window.routeTiming.colored===undefined&&document.querySelector('.optimistic-route.route-color-1'))window.routeTiming.colored=performance.now()
@@ -31,7 +31,7 @@ def run(port):
         try:
             fixture=json.loads(server.stdout.readline());url=fixture['url'].rstrip('/')
             with sync_playwright() as p:
-                launch={'headless':True,'args':['--no-sandbox','--no-zygote','--single-process','--disable-gpu']}
+                launch={'headless':True,'args':['--no-sandbox','--disable-gpu']}
                 if os.getenv('CHROMIUM_PATH'):launch['executable_path']=os.environ['CHROMIUM_PATH']
                 browsers=[p.chromium.launch(**launch) for _ in range(2)]
                 pages=[b.new_page(viewport={'width':1300,'height':850}) for b in browsers]
@@ -54,6 +54,8 @@ def run(port):
                 tile(12,3).click(button='right')
                 assert tile(12,3).evaluate("e=>e.classList.contains('pending-target')")
                 assert view()['seq']==0 and not unit()['plannedPath']
+                assert tile(12,3).evaluate("e=>e.classList.contains('planned') && getComputedStyle(e,'::before').backgroundColor !== 'rgba(0, 0, 0, 0)'")
+                assert tile(12,3).evaluate("e=>getComputedStyle(e,'::before').outlineStyle")== 'dashed'
                 # Actual colored route, not merely a pending target, appears
                 # while the server has not received the delayed command.
                 assert page.locator('.optimistic-route.route-color-1').count()>0
@@ -141,8 +143,24 @@ def run(port):
                 # Overlay checkbox focus was previously swallowed by the blanket
                 # INPUT key guard. F remains legal after the route ACK.
                 page.locator('#overlay-sight').focus()
+                actor=next(u for u in view()['view']['own'] if u['id']==action['unitId'])
+                x,y=actor['at']['x'],actor['at']['y'];before_fire=view()
+                page.evaluate("window.routeDelay=1200;window.staleNext=true")
                 page.keyboard.press('f')
+                fire_marker=tile(x,y).locator('.pending-effect[data-action="start_fire"]')
+                assert fire_marker.count()==1 and fire_marker.locator('.tile-art').count()==1
+                assert view()==before_fire and 'awaiting server' in page.locator('#action-result').inner_text()
+                assert pages[1].locator('.pending-effect').count()==0
+                page.locator('#error').filter(has_text='The match changed').wait_for(timeout=90000)
+                assert fire_marker.count()==0 and view()==before_fire and page.locator('#action-result').inner_text()==''
+                page.keyboard.press('f')
+                assert fire_marker.count()==1 and view()==before_fire
+                # Repeated F cannot send a duplicate order.
+                sends=page.evaluate('window.routeSends');page.keyboard.press('f')
+                assert page.evaluate('window.routeSends')==sends
                 for q in pages:q.locator('#status[data-seq="5"]').wait_for(timeout=90000)
+                assert fire_marker.count()==0 and view()['view']['terrain'][x][y]['fire']
+                assert 'Fire started.' in page.locator('#action-result').inner_text()
                 assert 'F fire' in page.locator('#board-caption').inner_text()
                 assert 'Shift+F' not in page.locator('#board-caption').inner_text()
                 # A real same-role competing tab wins this revision while the
@@ -175,7 +193,57 @@ def run(port):
                 assert unit()['plannedTarget']=={'x':2,'y':2}
                 assert unit()['plannedPath']==next(u['plannedPath'] for u in third.evaluate('window.generalsFrame.view.own') if u['id']==uid)
                 third_browser.close()
-                print(json.dumps({'feedbackMs':feedback_ms,'coloredRouteMs':colored_ms,'optimisticColorParity':True,'queuedPreviewParity':True,'competingTabReconciled':True,'delayedSendMs':5000,'currentTiles':page.locator('.planned-now').count(),'futureTiles':page.locator('.planned-later').count(),'staleRejected':True,'reconnect':True,'preservedMapNodes':True}),flush=True)
+                # Fast multi-leg input before the first ACK must show the full
+                # preview immediately while serializing all transmitted seqs.
+                page.evaluate("window.routeDelay=1800")
+                sends=page.evaluate('window.routeSends')
+                tile(12,3).click(button='right')
+                tile(14,4).click(button='right',modifiers=['Shift'])
+                tile(2,2).click(button='right',modifiers=['Shift'])
+                assert view()['seq']==6 and page.evaluate('window.routeSends')==sends+1
+                assert tile(2,2).evaluate("e=>e.classList.contains('pending-target') && e.classList.contains('planned')")
+                assert '2 queued waypoints' in page.locator('#turn-hint').inner_text()
+                before_ack=colors()
+                for q in pages:q.locator('#status[data-seq="7"]').wait_for(timeout=90000)
+                leg1=unit()['plannedPath']
+                for q in pages:q.locator('#status[data-seq="8"]').wait_for(timeout=90000)
+                leg2=unit()['plannedPath'];assert leg2[:len(leg1)]==leg1 and len(leg2)>len(leg1)
+                for q in pages:q.locator('#status[data-seq="9"]').wait_for(timeout=90000)
+                leg3=unit()['plannedPath'];assert leg3[:len(leg2)]==leg2 and len(leg3)>len(leg2)
+                assert page.evaluate('window.routeSends')==sends+3
+                assert colors()==before_ack and page.locator('.pending-target').count()==0
+                assert all('plannedPath' not in e for e in pages[1].evaluate('window.generalsFrame.view.enemies'))
+                # Rejected parent order cancels unreleased waypoints; reconnect
+                # similarly discards unsubmitted intentions and renders server.
+                page.evaluate("window.staleNext=true")
+                sends=page.evaluate('window.routeSends')
+                tile(12,3).click(button='right');tile(14,4).click(button='right',modifiers=['Shift'])
+                page.locator('#error').filter(has_text='The match changed').wait_for(timeout=90000)
+                assert view()['seq']==9 and unit()['plannedPath']==leg3 and page.evaluate('window.routeSends')==sends+1
+                assert colors()==before_ack and page.locator('.pending-target').count()==0
+                page.evaluate("window.routeDelay=5000")
+                tile(12,3).click(button='right');tile(14,4).click(button='right',modifiers=['Shift'])
+                page.locator('#disconnect').click()
+                page.locator('#join-form').wait_for();connect(0)
+                assert view()['seq']==9 and unit()['plannedPath']==leg3 and page.locator('.pending-target').count()==0
+                # The fixture includes fresh farms under own units. Test
+                # pending sprite without making up supply amounts.
+                pillage=next(a for a in view()['view']['actions'] if a['kind']=='unitAction' and a['action']=='pillage')
+                actor=next(u for u in view()['view']['own'] if u['id']==pillage['unitId']);x,y=actor['at']['x'],actor['at']['y']
+                page.locator(f'[data-unit="{actor["id"]}"]').click()
+                page.evaluate("window.routeDelay=1200;window.staleNext=true")
+                before_pillage=view()
+                page.locator('[data-action="pillage"]').click()
+                marker=tile(x,y).locator('.pending-effect[data-action="pillage"]')
+                assert marker.count()==1 and marker.locator('.tile-art').count()==1 and view()==before_pillage
+                page.locator('#error').filter(has_text='The match changed').wait_for(timeout=90000)
+                assert marker.count()==0 and view()==before_pillage
+                page.locator('[data-action="pillage"]').click()
+                assert marker.count()==1 and view()==before_pillage
+                for q in pages:q.locator('#status[data-seq="10"]').wait_for(timeout=90000)
+                assert marker.count()==0 and view()['view']['terrain'][x][y]['pillaged']
+                assert 'Farm pillaged.' in page.locator('#action-result').inner_text()
+                print(json.dumps({'feedbackMs':feedback_ms,'coloredRouteMs':colored_ms,'optimisticColorParity':True,'queuedPreviewParity':True,'threeSerialLegs':True,'queuedRollback':True,'fireAndPillagePendingRollback':True,'competingTabReconciled':True,'delayedSendMs':5000,'currentTiles':page.locator('.planned-now').count(),'futureTiles':page.locator('.planned-later').count(),'staleRejected':True,'reconnect':True,'preservedMapNodes':True}),flush=True)
                 for b in browsers:b.close()
         finally:
             server.terminate();server.wait(timeout=15)

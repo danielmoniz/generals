@@ -18,14 +18,15 @@ button{cursor:pointer}button:disabled{opacity:.45;cursor:default}button:focus-vi
 details summary{cursor:pointer;color:var(--accent);font-size:14px}.checks{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:8px}
 #game{margin-top:14px}#topbar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;border:1px solid var(--line);padding:9px 12px;background:#09100d;border-radius:5px;margin-bottom:10px}
 #terminal-result{padding:12px 14px;border:1px solid #b7a260;background:#272a1e;color:#f1e9c9;margin-bottom:10px;border-radius:5px;font-weight:650}#action-result{color:#d0bd78;font-size:13px;margin:6px 0}
-#status{font-weight:650;color:#f1e9c9}#weather{color:#b5c5ca}.will-group{display:flex;gap:6px;align-items:center;min-width:175px}.will-track{height:9px;width:58px;border:1px solid #828c80;background:#141c17}.will-track span{display:block;height:100%}.blue{background:#528bc6}.white{background:#eee8d9}
+#status{font-weight:650;color:#f1e9c9}#weather{color:#b5c5ca;display:flex;align-items:center;gap:8px}.wind-indicator{display:inline-flex;gap:5px;align-items:center;border:1px solid #455248;border-radius:4px;background:#17221d;padding:1px 7px}.wind-glyph{font-size:24px;line-height:1;color:#dcd1a0;min-width:1em;text-align:center}.wind-name{font-size:12px;white-space:nowrap}.will-group{display:flex;gap:6px;align-items:center;min-width:175px}.will-track{height:9px;width:58px;border:1px solid #828c80;background:#141c17}.will-track span{display:block;height:100%}.blue{background:#528bc6}.white{background:#eee8d9}
 #layout{display:grid;grid-template-columns:minmax(0,var(--board-width,610px)) minmax(260px,310px);gap:12px;align-items:start}#layout>div{min-width:0}
-#board-wrap{overflow:auto;max-width:100%;border:1px solid #677361;background:#080e0a;padding:4px;border-radius:4px}
+#board-wrap{overflow:auto;max-width:100%;max-height:max(300px,calc(100vh - 180px));border:1px solid #677361;background:#080e0a;padding:4px;border-radius:4px}
 #board{display:grid;grid-auto-rows:var(--tile);grid-template-columns:repeat(var(--cols),var(--tile));width:max-content;isolation:isolate}
 .tile{position:relative;border:0;border-radius:0;padding:0;width:var(--tile);height:var(--tile);color:inherit;overflow:hidden;line-height:1;background:#576d14}
 .tile:disabled{opacity:1;cursor:default}.tile:focus-visible{z-index:2;outline:2px solid #f4d44d;outline-offset:-2px}
 .tile-art{position:absolute;inset:0;background-repeat:no-repeat;image-rendering:pixelated;pointer-events:none}
 .fog{position:absolute;inset:0;background:#111914a0;pointer-events:none;z-index:2}
+.zone-marker{position:absolute;inset:3px;pointer-events:none;z-index:3;border-radius:2px}.enemy-stop-zone{border:1px dashed #f0ad63}.enemy-range-estimate{box-shadow:inset 0 0 0 2px #efac73aa}
 .tile.legal::after{content:'';position:absolute;inset:1px;border:1px solid #8ce8b4;box-shadow:inset 0 0 0 1px #284b3e;pointer-events:none}
 .tile.planned::before{content:'';position:absolute;inset:30%;background:#e4b650d0;border-radius:50%;z-index:4;pointer-events:none}
 .tile.planned-now::before,.tile.route-color-1::before{background:#5fdf90e0;border:1px solid #143b2b}
@@ -34,7 +35,10 @@ details summary{cursor:pointer;color:var(--accent);font-size:14px}.checks{displa
 .tile.route-color-4::before{background:#bd8ce2e0}
 .tile.planned-later.route-color-1::before{border:2px dashed #e8f5e9}
 .unit-card.pending-unit{border-style:dashed;border-color:#e4b650}
-.tile.pending-target::before{content:'';position:absolute;inset:22%;background:transparent;border:2px dashed #fff3bf;border-radius:50%;z-index:5;pointer-events:none}
+.tile.pending-target:not(.planned)::before{content:'';position:absolute;inset:22%;background:transparent;border:2px dashed #fff3bf;border-radius:50%;z-index:5;pointer-events:none}
+.tile.pending-target.planned::before{outline:1px dashed #fff3bf;outline-offset:2px}
+.pending-effect{position:absolute;inset:0;pointer-events:none;z-index:2;opacity:.78;outline:1px dashed #fff3bf;outline-offset:-2px}
+.pending-effect-badge{position:absolute;left:1px;top:1px;padding:0 2px;background:#171911;color:#fff3bf;font-size:11px;z-index:3;border-radius:2px}
 .path-legend{display:flex;gap:12px;flex-wrap:wrap}
 .path-legend i{display:inline-block;width:.8em;height:.8em;border-radius:50%;background:#5fdf90;vertical-align:middle;margin-right:4px}
 .path-legend .later i{background:#e4b650}.path-legend .third i{background:#e58b37}.path-legend .fourth i{background:#bd8ce2}.path-legend .waiting i{background:transparent;border:1px dashed #fff3bf}
@@ -62,7 +66,7 @@ details summary{cursor:pointer;color:var(--accent);font-size:14px}.checks{displa
 #actions{display:flex;flex-wrap:wrap;gap:6px}.muted{color:#a1ad9f;font-size:13px}#error{color:#ffb0a5;min-height:20px}
 #invite-box{margin:10px 0;padding:10px;border:1px dashed #a89d6a;color:#e5d9a9}code{overflow-wrap:anywhere}
 [hidden]{display:none!important}
-@media(max-width:760px){#main{padding:8px}#setup-grid,#layout{grid-template-columns:1fr}header{padding:10px}header small{display:none}#topbar{gap:6px}.will-group{min-width:120px}}
+@media(max-width:760px){#main{padding:8px}#setup-grid,#layout{grid-template-columns:1fr}header{padding:10px}header small{display:none}#topbar{gap:6px}#board-wrap{max-height:min(65vh,620px)}.will-group{min-width:120px}}
 </style>
 <script type="module" src="/game-client.js"></script></head>
 <body><header><h1>GENERALS</h1><small>Authoritative multiplayer • rescue preview</small><a id="diagnostic-link" href="/play">Diagnostic client</a></header>
@@ -98,12 +102,12 @@ details summary{cursor:pointer;color:var(--accent);font-size:14px}.checks{displa
 </form><p class="muted">Rotation invalidates the previous role token and disconnects its sockets. Deletion ends the room and removes its saved match.</p><div id="admin-result" role="status"></div></section></details>
 <div id="error" role="alert"></div>
 <div id="game" hidden>
-<div id="topbar"><span id="status" role="status">Connecting…</span><div id="weather"></div><div id="will"></div><div class="row"><label>Zoom<select id="zoom"><option value="32">Classic</option><option value="40" selected>Large</option><option value="48">XL</option></select></label><button id="disconnect">Disconnect</button></div></div>
+<div id="topbar"><span id="status" role="status">Connecting…</span><div id="weather"></div><div id="will"></div><div class="row"><label>Zoom<select id="zoom"><option value="fit" selected>Fit</option><option value="32">Classic</option><option value="40">Large</option><option value="48">XL</option></select></label><button id="disconnect">Disconnect</button></div></div>
 <div id="terminal-result" role="status" hidden></div>
 <div id="layout">
-<div><div id="board-wrap"><div id="board" aria-label="Generals map"></div></div>
-<div id="overlay-controls"><button type="button" id="plan-mode" aria-pressed="false">Choose destination</button><label class="check"><input id="overlay-units" type="checkbox" checked>Units (R)</label><label class="check"><input id="overlay-sight" type="checkbox">Sight (A)</label><label class="check"><input id="overlay-moves" type="checkbox" checked>Enemy movement (M)</label><label class="check"><input id="overlay-retreat" type="checkbox" checked>Blocked retreat</label><label class="check" id="supply-overlay-label"><input id="overlay-supply" type="checkbox">Known supply reach (G)</label></div>
-<div id="board-caption"><span>Left-click to inspect; right-click plans, Shift + right-click queues. Touch: select a unit, choose destination, tap a tile, then Move here.</span><span>1–9 select · P pillage · C capture · F fire · Space end turn · Small crossed-sword badge = active battle.</span><span class="path-legend"><span><i></i>Planned this turn</span><span class="later"><i></i>Turn 2</span><span class="third"><i></i>Turn 3</span><span class="fourth"><i></i>Turn 4</span><span>Colors repeat; dashed green = later.</span><span class="waiting"><i></i>Awaiting server</span></span><span>Known-terrain estimate; contact may interrupt movement.</span></div></div>
+<div><div id="board-wrap" tabindex="0" aria-label="Scrollable map viewport"><div id="board" aria-label="Generals map"></div></div>
+<div id="overlay-controls"><button type="button" id="plan-mode" aria-pressed="false">Choose destination</button><label class="check"><input id="overlay-units" type="checkbox" checked>Units (R)</label><label class="check"><input id="overlay-sight" type="checkbox">Sight (A)</label><label class="check"><input id="overlay-moves" type="checkbox" checked>Enemy movement (M)</label><label class="check"><input id="overlay-influence" type="checkbox" checked>Enemy stop zones</label><label class="check"><input id="overlay-retreat" type="checkbox" checked>Blocked retreat</label><label class="check" id="supply-overlay-label"><input id="overlay-supply" type="checkbox">Known supply reach (G)</label></div>
+<div id="range-note" class="muted" aria-live="polite"></div><div id="board-caption"><span>Left-click to inspect; right-click plans, Shift + right-click queues. Touch: select a unit, choose destination, tap a tile, then Move here.</span><span>1–9 select · P pillage · C capture · F fire · Space end turn · Small crossed-sword badge = active battle.</span><span class="path-legend"><span><i></i>Planned this turn</span><span class="later"><i></i>Turn 2</span><span class="third"><i></i>Turn 3</span><span class="fourth"><i></i>Turn 4</span><span>Colors repeat; dashed green = later.</span><span class="waiting"><i></i>Awaiting server</span></span><span>Green outlines: reachable this turn. Amber dashed: known enemy stop zone. Click a visible enemy for estimated range. Contact may interrupt movement.</span></div></div>
 <section><h2 id="unit-title">Army</h2><div id="units"></div>
 <div id="selected-info"></div><h3>Selected terrain</h3><div id="tile-info" class="muted"></div><div id="tile-actions" class="row" style="margin:8px 0"></div><h3>Actions</h3><div id="actions"></div><div id="action-result" role="status"></div>
 <div class="row" style="margin-top:14px"><button id="end-turn" class="primary">End turn</button><button id="surrender" class="danger">Surrender</button></div>

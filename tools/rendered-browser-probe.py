@@ -19,10 +19,12 @@ def run(seed,port,fire,screenshots=None,dynamic=False,planning=False,admin=False
         try:
             fixture=json.loads(server.stdout.readline());url=fixture['url'].rstrip('/')
             with sync_playwright() as p:
-                launch={'headless':True,'args':['--no-sandbox','--no-zygote','--single-process','--disable-gpu']}
+                launch={'headless':True,'args':['--no-sandbox','--disable-gpu']}
                 if os.getenv('CHROMIUM_PATH'):launch['executable_path']=os.environ['CHROMIUM_PATH']
                 browsers=[p.chromium.launch(**launch) for _ in range(2)]
                 pages=[b.new_page(viewport={'width':1300,'height':850}) for b in browsers]
+                if feedback:
+                    for page in pages:page.add_init_script('(() => {\n const send=WebSocket.prototype.send;\n window.actionDelay=0;window.rejectNext=false;window.orderSends=0;\n WebSocket.prototype.send=function(data){\n   const msg=JSON.parse(data),socket=this;window.orderSends++;\n   if(window.rejectNext){window.rejectNext=false;msg.seq--;}\n   const transmit=()=>{if(socket.readyState===1)send.call(socket,JSON.stringify(msg));};\n   if(window.actionDelay)setTimeout(transmit,window.actionDelay);else transmit();\n };\n})()')
                 errors=[];assets=set()
                 for page in pages:
                     page.on('pageerror',lambda e:errors.append(str(e)))
@@ -221,11 +223,42 @@ def run(seed,port,fire,screenshots=None,dynamic=False,planning=False,admin=False
                             page.locator(f'.tile[data-x="{x}"][data-y="{y}"]').click()
                             page.locator('#plan-mode').click()
                             assert 'Settlement supply stores:' in page.locator('#tile-info').inner_text()
-                            act(side,sack)
+                            old_frame=frames[side]
+                            marker=page.locator(f'.tile[data-x="{x}"][data-y="{y}"] .pending-effect[data-action="sack"]')
+                            page.evaluate("window.actionDelay=1200;window.rejectNext=true")
+                            page.locator('[data-action="sack"]').click()
+                            assert marker.count()==1 and marker.locator('.tile-art').count()==0
+                            assert page.evaluate('window.generalsFrame')==old_frame
+                            assert 'Sacking settlement — awaiting server' in page.locator('#action-result').inner_text()
+                            assert pages[1-side].locator('.pending-effect').count()==0
+                            page.locator('#error').filter(has_text='The match changed').wait_for(timeout=90000)
+                            assert marker.count()==0 and page.evaluate('window.generalsFrame')==old_frame
+                            assert page.locator('#action-result').inner_text()==''
+                            # Reconnect drops a locally pending sack; the
+                            # delayed old socket cannot transmit after close.
+                            page.evaluate("window.actionDelay=5000")
+                            page.locator('[data-action="sack"]').click();assert marker.count()==1
+                            page.locator('#disconnect').click();page.locator('#join-form').wait_for()
+                            frames[side]=connect(side);assert frames[side]==old_frame
+                            assert marker.count()==0;verify()
+                            # Successful retry still reports observed stores
+                            # only after the authoritative action receipt.
+                            page.evaluate("window.actionDelay=1200")
+                            page.locator('[data-unit="'+unit['id']+'"]').click()
+                            page.locator('[data-action="sack"]').click()
+                            assert marker.count()==1 and page.evaluate('window.generalsFrame')==old_frame
+                            sends=page.evaluate('window.orderSends');page.keyboard.press('s')
+                            assert page.evaluate('window.orderSends')==sends
+                            seq+=1
+                            for q in pages:q.locator(f'#status[data-seq="{seq}"]').wait_for(timeout=90000)
+                            frames=[q.evaluate('window.generalsFrame') for q in pages];verify()
+                            assert marker.count()==0
                             after=frames[side]['view']['terrain'][x][y]
                             assert 0<after['supply']<before and not after['sacked']
                             summary=page.locator('#action-result').inner_text()
                             assert 'Sack:' in summary and 'Stores remain' in summary and 'Your army supply:' in summary,summary
+                            page.locator(f'.tile[data-x="{x}"][data-y="{y}"]').click()
+                            page.locator('[data-unit="'+unit['id']+'"]').click()
                             assert 'Settlement supply stores:' in page.locator('#tile-info').inner_text()
                             other=next(u for u in frames[side]['view']['own'] if u['id']!=unit['id'])
                             page.locator('[data-unit="'+other['id']+'"]').click()
@@ -233,7 +266,7 @@ def run(seed,port,fire,screenshots=None,dynamic=False,planning=False,admin=False
                             page.locator('[data-unit="'+unit['id']+'"]').click()
                             assert page.locator('#action-result').inner_text()==summary
                             assert page.locator('#status').get_attribute('data-seq')==str(seq)
-                            print(json.dumps({'sackUI':True,'beforeStores':before,'afterStores':after['supply'],'sacked':after['sacked'],'accepted':seq,'errors':errors}),flush=True)
+                            print(json.dumps({'sackUI':True,'pendingRejectionAndReconnect':True,'beforeStores':before,'afterStores':after['supply'],'sacked':after['sacked'],'accepted':seq,'errors':errors}),flush=True)
                             for b in browsers:b.close()
                             return
                         for unit in list(view['own']):
