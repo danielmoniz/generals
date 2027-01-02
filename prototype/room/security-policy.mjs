@@ -9,14 +9,19 @@ function bounded(env,key,fallback,min,max,hosted){
   if(hosted)throw Error('policy-invalid');
   return fallback;
 }
-// Narrow opt-in for the existing private canary. Runtime config is not
-// proof of edge Access: separately verify exact hostname policy before deploy.
+const originalCanaryOrigin='https://generals-private-canary.daniel-moniz.workers.dev';
+const privateCustomOrigin='https://generals.danielmoniz.com';
+// Explicit choice of one private hostname, not a general-purpose host allowlist.
+// Runtime config is not proof of edge Access: verify the exact hostname policy
+// and distinct app audience separately before deployment.
 export function hostedDomainCanary(env) {
   if(env.GENERALS_HOSTED!=='1'||env.GENERALS_HOSTED_DOMAIN_CANARY!=='1')return false;
   const owner=env.GENERALS_ACCESS_OWNER_EMAIL||'';
+  const custom=env.GENERALS_HOSTED_CUSTOM_DOMAIN;
+  if(![undefined,'','0','1'].includes(custom))return false;
   return env.GENERALS_DOMAIN_CHECKPOINTS==='1'&&env.GENERALS_COMPACT_TURNS!=='0'&&
     env.GENERALS_DOMAIN_CADENCE!=='1'&&
-    env.GENERALS_ALLOWED_ORIGIN==='https://generals-private-canary.daniel-moniz.workers.dev'&&
+    env.GENERALS_ALLOWED_ORIGIN===(custom==='1'?privateCustomOrigin:originalCanaryOrigin)&&
     /^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/.test(env.GENERALS_ACCESS_ISSUER||'')&&
     /^[a-f0-9]{64}$/.test(env.GENERALS_ACCESS_AUD||'')&&
     /^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(owner)&&env.GENERALS_ACCESS_EMAILS===owner&&
@@ -26,11 +31,18 @@ export function hostedDomainCanary(env) {
     !env.GENERALS_ROOMS&&tokenPattern.test(env.GENERALS_SETUP_SECRET||'')&&
     validEpoch(Number(env.GENERALS_SETUP_EXPIRES_AT_MS));
 }
+// The access layer checks the same narrow opt-in independently of the request
+// dispatcher, including exact owner identity, map and room/transport caps.
+export function hostedCustomDomain(env) {
+  return env.GENERALS_HOSTED_CUSTOM_DOMAIN==='1'&&hostedDomainCanary(env);
+}
 export function loadPolicy(env) {
   if(![undefined,'','0','1'].includes(env.GENERALS_HOSTED))throw Error('policy-invalid');
   const hosted=env.GENERALS_HOSTED==='1';
   const domainCanary=hostedDomainCanary(env);
   if(hosted&&env.GENERALS_HOSTED_DOMAIN_CANARY==='1'&&!domainCanary)throw Error('policy-invalid');
+  if((env.GENERALS_HOSTED_CUSTOM_DOMAIN==='1'||(hosted&&env.GENERALS_ALLOWED_ORIGIN===privateCustomOrigin))&&!hostedCustomDomain(env))
+    throw Error('policy-invalid');
   let origin=null;
   if(hosted){
     try {

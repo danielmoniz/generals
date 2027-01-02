@@ -1,5 +1,6 @@
 // Hosted-only second layer after Cloudflare hostname Access. Never trust
 // the existence of a header: a direct client can forge it.
+import {hostedCustomDomain} from './security-policy.mjs';
 const jwtChars=/^[A-Za-z0-9_-]+$/;
 const emailPattern=/^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/;
 const deny=()=>new Response('Access denied',{status:403,headers:{
@@ -18,7 +19,7 @@ function settings(env) {
   const origin=new URL(env.GENERALS_ALLOWED_ORIGIN);
   const issuer=new URL(env.GENERALS_ACCESS_ISSUER);
   if(origin.protocol!=='https:'||origin.origin!==env.GENERALS_ALLOWED_ORIGIN||
-    !origin.hostname.endsWith('.workers.dev')||origin.port||
+    (!origin.hostname.endsWith('.workers.dev')&&!hostedCustomDomain(env))||origin.port||
     issuer.protocol!=='https:'||issuer.origin!==env.GENERALS_ACCESS_ISSUER||
     !/^[a-z0-9-]+\.cloudflareaccess\.com$/.test(issuer.hostname)||issuer.port||
     !/^[a-f0-9]{64}$/.test(env.GENERALS_ACCESS_AUD||''))throw Error('invalid-access-config');
